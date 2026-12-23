@@ -1,0 +1,516 @@
+"""Command-line interface for the offline defensive security toolkit."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from typing import Any, Dict, List, Optional, Sequence
+
+from cybersec_automation import __version__
+from cybersec_automation.dedupe import DedupeConfig, deduplicate
+from cybersec_automation.detect import detect
+from cybersec_automation.incidents import CorrelationConfig
+from cybersec_automation.models import SecurityEvent, Severity
+from cybersec_automation.normalize import (
+    NormalizationError,
+    NormalizeOptions,
+    adapter_names,
+    normalize_records,
+)
+from cybersec_automation.pipeline import PipelineConfig, run_pipeline
+from cybersec_automation.redact import RedactionPolicy, Redactor
+from cybersec_automation.report import render
+from cybersec_automation.rules import RuleError, RuleSet
+from cybersec_automation.severity import SeverityProfile, apply_severity
+from cybersec_automation.synth import SCENARIOS, generate_events
+from cybersec_automation.util import (
+    InputError,
+    load_records,
+    write_json,
+    write_jsonl,
+    write_text,
+)
+
+DEFAULT_FORMATS = "json,markdown,html"
+
+
+class CliError(Exception):
+    pass
+
+
+def _load_json(path: str) -> Any:
+    with open(path, "r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def _load_canonical_events(path: str) -> List[SecurityEvent]:
+    records = load_records(path)
+    events: List[SecurityEvent] = []
+    for index, record in enumerate(records):
+        try:
+            events.append(SecurityEvent.from_dict(record))
+        except ValueError as exc:
+            raise CliError(f"{path}: record {index}: {exc}") from exc
+    return events
+
+
+def _write_event_list(path: str, events: Sequence[SecurityEvent], fmt: str) -> None:
+    payload = [event.to_dict() for event in events]
+    if fmt == "json":
+        write_json(path, payload)
+    else:
+        write_jsonl(path, payload)
+
+
+def _redaction_policy(args: argparse.Namespace) -> RedactionPolicy:
+    if getattr(args, "redaction_config", None):
+        policy = RedactionPolicy.from_file(args.redaction_config)
+    else:
+        policy = RedactionPolicy.default()
+    if getattr(args, "no_redact", False):
+        policy.enabled = False
+    if getattr(args, "mode", None):
+        policy.mode = args.mode
+    if getattr(args, "salt", None):
+        policy.salt = args.salt
+    if getattr(args, "redact_ips", False):
+        policy.redact_ips = True
+        policy.__post_init__()
+    return policy
+
+
+def _load_rules(path: Optional[str]) -> RuleSet:
+    return RuleSet.from_file(path) if path else RuleSet.bundled()
+
+
+def _load_profile(path: Optional[str]) -> SeverityProfile:
+    return SeverityProfile.from_file(path) if path else SeverityProfile.default()
+
+
+def _dedupe_config(args: argparse.Namespace) -> DedupeConfig:
+    key_fields = None
+    if getattr(args, "key_fields", None):
+        key_fields = [item.strip() for item in args.key_fields.split(",") if item.strip()]
+    config = DedupeConfig(
+        window_seconds=args.dedupe_window,
+        mode=args.dedupe_mode,
+    )
+    if key_fields:
+        config.key_fields = key_fields
+    return config
+
+
+# --------------------------------------------------------------------- commands
+def cmd_generate(args: argparse.Namespace) -> int:
+    records = generate_events(
+        scenario=args.scenario,
+        count=args.count,
+        seed=args.seed,
+        duplicate_ratio=args.duplicates,
+    )
+    if args.format == "json":
+        write_json(args.out, records)
+    else:
+        write_jsonl(args.out, records)
+    print(
+        f"generated {len(records)} synthetic {args.scenario} events "
+        f"(seed={args.seed}, duplicates={args.duplicates}) -> {args.out}",
+        file=sys.stderr,
+    )
+    return 0
+
+
+def cmd_normalize(args: argparse.Namespace) -> int:
+    records = load_records(args.input)
+    redactor = Redactor(_redaction_policy(args))
+    options = NormalizeOptions(
+        source=None if args.source == "auto" else args.source,
+        keep_raw=args.keep_raw,
+        require_synthetic=args.require_synthetic,
+        redactor=redactor,
+        strict=True,
+    )
+    events, stats = normalize_records(records, options)
+    _write_event_list(args.out, events, args.format)
+    if not args.quiet:
+        print(
+            f"normalized {stats.normalized}/{stats.records} records "
+            f"({', '.join(f'{k}={v}' for k, v in sorted(stats.by_source_type.items()))}) "
+            f"-> {args.out}",
+            file=sys.stderr,
+        )
+        if stats.redactions:
+            print(
+                "redactions: "
+                + ", ".join(f"{key}={value}" for key, value in sorted(stats.redactions.items())),
+                file=sys.stderr,
+            )
+    return 0
+
+
+def cmd_dedupe(args: argparse.Namespace) -> int:
+    events = _load_canonical_events(args.input)
+    result = deduplicate(events, _dedupe_config(args))
+    _write_event_list(args.out, result.unique_events, args.format)
+    if args.stats_out:
+        write_json(args.stats_out, result.stats)
+    if not args.quiet:
+        print(
+            f"dedupe: {result.stats['unique_events']} unique, "
+            f"{result.stats['duplicate_events']} duplicates "
+            f"({result.stats['duplicate_ratio']:.1%}) -> {args.out}",
+            file=sys.stderr,
+        )
+    return 0
+
+
+def cmd_classify(args: argparse.Namespace) -> int:
+    events = _load_canonical_events(args.input)
+    profile = _load_profile(args.profile)
+    classified = apply_severity(events, profile)
+    _write_event_list(args.out, classified, args.format)
+    if not args.quiet:
+        counts: Dict[str, int] = {}
+        for event in classified:
+            counts[event.severity] = counts.get(event.severity, 0) + 1
+        print(
+            "classified "
+            + ", ".join(f"{name}={counts.get(name, 0)}" for name in ("critical", "high", "medium", "low", "info"))
+            + f" -> {args.out}",
+            file=sys.stderr,
+        )
+    return 0
+
+
+def cmd_detect(args: argparse.Namespace) -> int:
+    events = _load_canonical_events(args.input)
+    rules = _load_rules(args.rules)
+    result = detect(
+        events,
+        rules,
+        max_evidence=args.max_evidence,
+        min_severity=args.min_severity,
+    )
+    if args.format == "jsonl":
+        write_jsonl(args.out, [finding.to_dict() for finding in result.findings])
+    else:
+        write_json(args.out, result.as_dict())
+    if not args.quiet:
+        print(
+            f"detect: {len(result.findings)} findings from "
+            f"{result.stats['rules_evaluated']} rules -> {args.out}",
+            file=sys.stderr,
+        )
+    return 0
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    report = _load_json(args.input)
+    if not isinstance(report, dict):
+        raise CliError("report input must be a JSON object produced by 'cybersec run'")
+    write_text(args.out, render(report, args.format))
+    if not args.quiet:
+        print(f"rendered {args.format} report -> {args.out}", file=sys.stderr)
+    return 0
+
+
+def cmd_rules_validate(args: argparse.Namespace) -> int:
+    rules = _load_rules(args.rules)
+    by_kind = rules.by_kind()
+    print(
+        f"OK: {len(rules.rules)} rules validated ("
+        + ", ".join(f"{key}={value}" for key, value in sorted(by_kind.items()))
+        + ")"
+    )
+    return 0
+
+
+def cmd_rules_list(args: argparse.Namespace) -> int:
+    rules = _load_rules(args.rules)
+    rows = [("ID", "KIND", "SEVERITY", "ENABLED", "NAME")]
+    for rule in rules.rules:
+        rows.append(
+            (
+                rule.id,
+                rule.kind,
+                rule.severity,
+                "yes" if rule.enabled else "no",
+                rule.name,
+            )
+        )
+    widths = [max(len(str(row[index])) for row in rows) for index in range(len(rows[0]))]
+    for row in rows:
+        print("  ".join(str(value).ljust(widths[index]) for index, value in enumerate(row)))
+    return 0
+
+
+def cmd_adapters(_: argparse.Namespace) -> int:
+    from cybersec_automation.normalize import ADAPTERS
+
+    print("source adapters (auto-detected unless --source is given):")
+    for adapter in ADAPTERS:
+        print(f"  {adapter.name:<12} signatures: {', '.join(adapter.signatures)}")
+    return 0
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    records = load_records(args.input)
+    rules = _load_rules(args.rules)
+    profile = _load_profile(args.profile)
+    config = PipelineConfig(
+        rules=rules,
+        severity_profile=profile,
+        dedupe_config=_dedupe_config(args),
+        correlation_config=CorrelationConfig(window_seconds=args.correlation_window),
+        redaction_policy=_redaction_policy(args),
+        source=None if args.source == "auto" else args.source,
+        keep_raw=args.keep_raw,
+        require_synthetic=not args.allow_non_synthetic,
+        min_severity=args.min_severity,
+        max_evidence=args.max_evidence,
+    )
+    result = run_pipeline(records, config, input_label=args.input)
+
+    out_dir = args.out_dir
+    os.makedirs(out_dir, exist_ok=True)
+    formats = [item.strip().lower() for item in args.formats.split(",") if item.strip()]
+    artifacts: Dict[str, str] = {}
+    events_path = os.path.join(out_dir, "events.normalized.jsonl")
+    write_jsonl(events_path, [event.to_dict() for event in result.events])
+    artifacts["events"] = events_path
+    unique_path = os.path.join(out_dir, "events.unique.jsonl")
+    write_jsonl(unique_path, [event.to_dict() for event in result.unique_events])
+    artifacts["unique_events"] = unique_path
+    findings_path = os.path.join(out_dir, "findings.json")
+    write_json(
+        findings_path,
+        {
+            "stats": result.detection_result.stats,
+            "findings": [finding.to_dict() for finding in result.findings],
+        },
+    )
+    artifacts["findings"] = findings_path
+    incidents_path = os.path.join(out_dir, "incidents.json")
+    write_json(
+        incidents_path,
+        {
+            "count": len(result.incidents),
+            "incidents": [incident.to_dict() for incident in result.incidents],
+        },
+    )
+    artifacts["incidents"] = incidents_path
+
+    for fmt in formats:
+        suffix = {"json": "json", "markdown": "md", "md": "md", "html": "html"}.get(fmt)
+        if suffix is None:
+            raise CliError(f"unsupported report format {fmt!r}")
+        path = os.path.join(out_dir, f"report.{suffix}")
+        write_text(path, render(result.report, fmt))
+        artifacts[f"report_{suffix}"] = path
+
+    summary_path = os.path.join(out_dir, "run-summary.json")
+    write_json(
+        summary_path,
+        {
+            "tool": result.report["tool"],
+            "generated_at": result.report["generated_at"],
+            "input": args.input,
+            "artifacts": {name: _display_path(path) for name, path in artifacts.items()},
+            **result.stats,
+        },
+    )
+    artifacts["summary"] = summary_path
+
+    if not args.quiet:
+        _print_run_summary(result, artifacts)
+    exit_code = 0
+    if args.fail_on and args.fail_on != "none":
+        threshold = Severity.parse(args.fail_on)
+        worst = Severity.highest(finding.severity for finding in result.findings)
+        if result.findings and worst.rank >= threshold.rank:
+            print(
+                f"fail-on={args.fail_on}: worst finding severity is {worst.value}",
+                file=sys.stderr,
+            )
+            exit_code = 2
+    return exit_code
+
+
+def _display_path(path: str) -> str:
+    try:
+        return os.path.relpath(path, os.getcwd())
+    except ValueError:  # pragma: no cover - different drive on Windows
+        return path
+
+
+def _print_run_summary(result: Any, artifacts: Dict[str, str]) -> None:
+    report = result.report
+    dataset = report["dataset"]
+    summary = report["summary"]
+    print(f"cybersec-automation {__version__} - offline defensive run")
+    print(f"input: {dataset['input']} ({dataset['events_total']} records)")
+    source_types = ", ".join(
+        f"{key}={value}" for key, value in sorted(dataset["source_types"].items())
+    )
+    print(f"normalized: {dataset['events_unique']} unique events ({source_types})")
+    print(
+        f"duplicates suppressed: {dataset['duplicates_suppressed']} "
+        f"({report['dedupe']['duplicate_ratio']:.1%})"
+    )
+    severities = ", ".join(
+        f"{name}={summary['findings_by_severity'].get(name, 0)}"
+        for name in ("critical", "high", "medium", "low", "info")
+    )
+    print(f"findings: {summary['findings_total']} ({severities})")
+    print(f"incidents: {summary['incidents_total']}")
+    redaction = report["redaction"]
+    if redaction.get("total"):
+        detail = ", ".join(
+            f"{key}={value}" for key, value in sorted((redaction.get("counts") or {}).items())
+        )
+        print(f"redactions: {redaction['total']} ({detail})")
+    print("artifacts:")
+    for name in sorted(artifacts):
+        print(f"  {name}: {artifacts[name]}")
+
+
+# ----------------------------------------------------------------------- parser
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="cybersec",
+        description=(
+            "Offline defensive security toolkit: normalize synthetic security events, "
+            "suppress duplicates, score severity, run configurable detection rules and "
+            "produce incident reports. No network access, no credentials, no offensive actions."
+        ),
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    generate = subparsers.add_parser("generate", help="generate synthetic security events")
+    generate.add_argument("--scenario", choices=SCENARIOS, default="mixed")
+    generate.add_argument("--count", type=int, default=80)
+    generate.add_argument("--seed", type=int, default=7)
+    generate.add_argument(
+        "--duplicates", type=float, default=0.08, help="fraction of duplicate records to inject"
+    )
+    generate.add_argument("-o", "--out", default="-", help="output path or '-' for stdout")
+    generate.add_argument("--format", choices=("jsonl", "json"), default="jsonl")
+    generate.set_defaults(func=cmd_generate)
+
+    normalize = subparsers.add_parser("normalize", help="normalize raw events to the canonical schema")
+    _add_input_output(normalize)
+    normalize.add_argument(
+        "--source", choices=("auto",) + adapter_names(), default="auto", help="force a source adapter"
+    )
+    normalize.add_argument("--keep-raw", action="store_true", help="retain the original record")
+    normalize.add_argument(
+        "--require-synthetic", action="store_true", help="reject records without synthetic=true"
+    )
+    _add_redaction_options(normalize)
+    normalize.add_argument("--quiet", action="store_true")
+    normalize.set_defaults(func=cmd_normalize)
+
+    dedupe = subparsers.add_parser("dedupe", help="suppress duplicate canonical events")
+    _add_input_output(dedupe)
+    dedupe.add_argument("--dedupe-window", type=int, default=300)
+    dedupe.add_argument("--dedupe-mode", choices=("window", "exact"), default="window")
+    dedupe.add_argument("--key-fields", default="", help="comma-separated fingerprint fields")
+    dedupe.add_argument("--stats-out", default=None, help="write dedupe statistics as JSON")
+    dedupe.add_argument("--quiet", action="store_true")
+    dedupe.set_defaults(func=cmd_dedupe)
+
+    classify = subparsers.add_parser("classify", help="classify event severity")
+    _add_input_output(classify)
+    classify.add_argument("--profile", default=None, help="severity profile JSON")
+    classify.add_argument("--quiet", action="store_true")
+    classify.set_defaults(func=cmd_classify)
+
+    detect_cmd = subparsers.add_parser("detect", help="run detection rules")
+    detect_cmd.add_argument("-i", "--input", default="-", help="input path or '-' for stdin")
+    detect_cmd.add_argument("-o", "--out", default="-", help="output path or '-' for stdout")
+    detect_cmd.add_argument("--rules", default=None, help="rules file (default: bundled rules)")
+    detect_cmd.add_argument("--min-severity", default=None, help="drop findings below this severity")
+    detect_cmd.add_argument("--max-evidence", type=int, default=5)
+    detect_cmd.add_argument("--format", choices=("json", "jsonl"), default="json")
+    detect_cmd.add_argument("--quiet", action="store_true")
+    detect_cmd.set_defaults(func=cmd_detect)
+
+    report_cmd = subparsers.add_parser("report", help="re-render a saved JSON report")
+    report_cmd.add_argument("-i", "--input", required=True)
+    report_cmd.add_argument("-o", "--out", default="-")
+    report_cmd.add_argument("--format", choices=("json", "markdown", "md", "html"), default="markdown")
+    report_cmd.add_argument("--quiet", action="store_true")
+    report_cmd.set_defaults(func=cmd_report)
+
+    run = subparsers.add_parser("run", help="run the full pipeline and write report artifacts")
+    run.add_argument("-i", "--input", required=True, help="raw events file (JSON/JSONL)")
+    run.add_argument("-o", "--out-dir", default="out")
+    run.add_argument("--rules", default=None)
+    run.add_argument("--profile", default=None)
+    run.add_argument(
+        "--source", choices=("auto",) + adapter_names(), default="auto"
+    )
+    run.add_argument("--formats", default=DEFAULT_FORMATS)
+    run.add_argument("--dedupe-window", type=int, default=300)
+    run.add_argument("--dedupe-mode", choices=("window", "exact"), default="window")
+    run.add_argument("--key-fields", default="")
+    run.add_argument("--correlation-window", type=int, default=3600)
+    run.add_argument("--min-severity", default=None)
+    run.add_argument("--max-evidence", type=int, default=5)
+    run.add_argument("--fail-on", choices=("none", "low", "medium", "high", "critical"), default="none")
+    run.add_argument("--keep-raw", action="store_true")
+    run.add_argument(
+        "--allow-non-synthetic",
+        action="store_true",
+        help="process events without synthetic=true (not recommended)",
+    )
+    _add_redaction_options(run)
+    run.add_argument("--quiet", action="store_true")
+    run.set_defaults(func=cmd_run)
+
+    rules = subparsers.add_parser("rules", help="inspect and validate detection rules")
+    rules_sub = rules.add_subparsers(dest="rules_command", required=True)
+    validate = rules_sub.add_parser("validate", help="validate a rules file")
+    validate.add_argument("--rules", default=None)
+    validate.set_defaults(func=cmd_rules_validate)
+    list_cmd = rules_sub.add_parser("list", help="list rules")
+    list_cmd.add_argument("--rules", default=None)
+    list_cmd.set_defaults(func=cmd_rules_list)
+
+    adapters = subparsers.add_parser("adapters", help="list supported source adapters")
+    adapters.set_defaults(func=cmd_adapters)
+    return parser
+
+
+def _add_input_output(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("-i", "--input", default="-", help="input path or '-' for stdin")
+    parser.add_argument("-o", "--out", default="-", help="output path or '-' for stdout")
+    parser.add_argument("--format", choices=("jsonl", "json"), default="jsonl")
+
+
+def _add_redaction_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--redaction-config", default=None, help="redaction policy JSON")
+    parser.add_argument("--mode", choices=("mask", "hash", "partial"), default=None)
+    parser.add_argument("--salt", default=None, help="salt for hash-mode redaction")
+    parser.add_argument("--redact-ips", action="store_true", help="also redact IP addresses")
+    parser.add_argument("--no-redact", action="store_true", help="disable redaction")
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except (CliError, InputError, NormalizationError, RuleError, ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:  # pragma: no cover
+        print("interrupted", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

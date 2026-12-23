@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "soc-tuned",
+  "base_scores": {
+    "login_failure": 25,
+    "login_success": 10,
+    "mfa_failure": 30,
+    "process_start": 10,
+    "network_deny": 20,
+    "credential_access": 70,
+    "privilege_escalation": 65,
+    "defense_evasion": 75,
+    "ids_alert": 45,
+    "exfiltration": 85
+  },
+  "privileged_bonus": 20,
+  "external_src_bonus": 12,
+  "internal_src_penalty": 5,
+  "asset_criticality_bonus": {"medium": 5, "high": 15, "critical": 30},
+  "mitre_weights": {
+    "T1110": 15,
+    "T1078": 10,
+    "T1003": 25,
+    "T1059": 15,
+    "T1562.008": 20,
+    "T1098": 20,
+    "T1567": 20,
+    "T1041": 20,
+    "T1021": 10
+  },
+  "large_transfer_bytes": 50000000,
+  "large_transfer_bonus": 20,
+  "hint_floor": true,
+  "thresholds": {"critical": 80, "high": 60, "medium": 40, "low": 20}
+}
