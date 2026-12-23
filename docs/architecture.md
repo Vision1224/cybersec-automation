@@ -67,8 +67,17 @@ already-redacted data is a no-op. Dictionary keys with secret semantics (`passwo
 `token`, ...) are handled in addition to text patterns, because JSON credentials do not
 look like `key=value`.
 
-**Offline reports.** HTML is a single file with inline CSS and no scripts. Dynamic text is
-escaped. This keeps reports shareable without a server or third-party assets.
+**Offline reports.** HTML is a single file with inline CSS and no scripts. Every dynamic
+value is escaped once, attributes are never populated from report data, and a restrictive
+`Content-Security-Policy` meta tag blocks execution if markup ever slips through. Markdown
+neutralizes raw HTML and keeps table cells single-line. This keeps reports shareable without
+a server or third-party assets.
+
+**Stable, shareable output.** Renderers read the report dict only, so JSON, Markdown and HTML
+describe the same facts. `report.json` follows `schema/report.schema.json`. The report
+timestamp comes from `SOURCE_DATE_EPOCH`, and input paths are reduced to shareable labels
+(working-directory-relative, `~/…` or a bare file name), so repeated runs are byte-identical
+and a shared bundle does not disclose where it ran.
 
 ## Determinism
 

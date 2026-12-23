@@ -14,10 +14,13 @@ from cybersec_automation.util import (
     is_internal_ip,
     load_records,
     parse_timestamp,
+    run_timestamp,
+    sanitize_text,
     stable_hash,
     to_bool,
     to_float,
     to_int,
+    write_text,
 )
 
 UTC = timezone.utc
@@ -36,6 +39,8 @@ UTC = timezone.utc
         ("1766224800", datetime(2025, 12, 20, 10, 0, 0, tzinfo=UTC)),
     ],
 )
+
+
 def test_parse_timestamp_variants(value, expected):
     assert parse_timestamp(value) == expected
 
@@ -46,6 +51,8 @@ def test_parse_timestamp_naive_datetime_is_utc():
 
 
 @pytest.mark.parametrize("value", ["", "not-a-date", None, True, [], {}])
+
+
 def test_parse_timestamp_rejects_invalid(value):
     with pytest.raises(ValueError):
         parse_timestamp(value)
@@ -79,6 +86,8 @@ def test_canonical_json_and_hash_are_stable():
     "value, expected",
     [("true", True), ("YES", True), ("0", False), ("off", False), (1, True), (None, False)],
 )
+
+
 def test_to_bool(value, expected):
     assert to_bool(value) is expected
 
@@ -106,6 +115,8 @@ def test_numeric_coercion():
         (None, None),
     ],
 )
+
+
 def test_is_internal_ip(value, expected):
     assert is_internal_ip(value) is expected
 
@@ -160,3 +171,46 @@ def test_human_duration():
     assert human_duration(45) == "45s"
     assert human_duration(90) == "1m30s"
     assert human_duration(3700) == "1h01m"
+
+
+def test_write_text_replaces_atomically_and_leaves_no_temporary_files(tmp_path):
+    target = tmp_path / "report.json"
+    write_text(str(target), '{"a": 1}\n')
+    assert target.read_text(encoding="utf-8") == '{"a": 1}\n'
+    write_text(str(target), '{"a": 2}\n')
+    assert target.read_text(encoding="utf-8") == '{"a": 2}\n'
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["report.json"]
+
+
+def test_write_text_sanitizes_surrogates_and_nul_bytes(tmp_path):
+    target = tmp_path / "artifact.txt"
+    write_text(str(target), "a\x00b\ud800c")
+    content = target.read_bytes().decode("utf-8")
+    assert content == "ab\ufffdc"
+
+
+def test_write_text_reports_the_real_target_on_failure(tmp_path):
+    with pytest.raises(OSError):
+        write_text(str(tmp_path / "missing" / "report.md"), "text")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_sanitize_text_keeps_tabs_and_newlines():
+    assert sanitize_text("a\tb\nc\r\n") == "a\tb\nc\r\n"
+
+
+def test_run_timestamp_honours_source_date_epoch(monkeypatch):
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", "1797757200")
+    assert format_timestamp(run_timestamp()) == "2026-12-20T09:00:00Z"
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", "not-a-number")
+    with pytest.raises(ValueError, match="SOURCE_DATE_EPOCH"):
+        run_timestamp()
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", "-5")
+    with pytest.raises(ValueError, match="negative"):
+        run_timestamp()
+
+
+def test_run_timestamp_falls_back_to_now(monkeypatch):
+    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
+    now = run_timestamp()
+    assert abs((datetime.now(tz=timezone.utc) - now).total_seconds()) < 5

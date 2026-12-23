@@ -6,12 +6,16 @@ import gzip
 import hashlib
 import ipaddress
 import json
+import os
 import re
 import sys
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, Iterator, List, Optional
 
 UTC = timezone.utc
+
+_SURROGATE_RE = re.compile("[\ud800-\udfff]")
+_CONTROL_RE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 _STRPTIME_FORMATS = (
     "%Y-%m-%dT%H:%M:%S",
@@ -31,6 +35,63 @@ class InputError(Exception):
 
 def utcnow() -> datetime:
     return datetime.now(tz=UTC)
+
+
+def sanitize_text(value: str) -> str:
+    """Make text safe to serialize as UTF-8 and embed in HTML/JSON/Markdown.
+
+    Telemetry can carry lone UTF-16 surrogates (undecodable as UTF-8) and C0
+    control characters that are invalid in HTML. Surrogates become U+FFFD and
+    control characters are removed; tabs and newlines are preserved.
+    """
+
+    if not value:
+        return value
+    return _CONTROL_RE.sub("", _SURROGATE_RE.sub("\ufffd", value))
+
+
+def run_timestamp() -> datetime:
+    """Return the run timestamp, honouring ``SOURCE_DATE_EPOCH`` when set."""
+
+    raw = os.environ.get("SOURCE_DATE_EPOCH", "").strip()
+    if not raw:
+        return utcnow()
+    try:
+        epoch = int(raw)
+    except ValueError as exc:
+        raise ValueError(
+            f"SOURCE_DATE_EPOCH must be an integer number of seconds, got {raw!r}"
+        ) from exc
+    if epoch < 0:
+        raise ValueError(f"SOURCE_DATE_EPOCH must not be negative, got {epoch}")
+    return datetime.fromtimestamp(epoch, tz=UTC)
+
+
+def display_path(path: str, base: Optional[str] = None) -> str:
+    """Return a shareable path label.
+
+    Absolute paths outside the working directory are reduced to their basename
+    so reports do not disclose home directories or client folder names.
+    """
+
+    if not path or path == "-":
+        return path
+    try:
+        expanded = os.path.abspath(os.path.expanduser(path))
+    except (OSError, ValueError):
+        return path
+    base_dir = os.path.abspath(os.path.expanduser(base or os.getcwd()))
+    if expanded == base_dir or expanded.startswith(base_dir + os.sep):
+        try:
+            return os.path.relpath(expanded, base_dir)
+        except ValueError:  # pragma: no cover - different drive on Windows
+            return os.path.basename(expanded)
+    if base:
+        return os.path.basename(expanded)
+    home = os.path.abspath(os.path.expanduser("~"))
+    if home and home != os.sep and expanded.startswith(home + os.sep):
+        return "~" + expanded[len(home):]
+    return os.path.basename(expanded)
 
 
 def _from_epoch(value: float) -> datetime:
@@ -218,6 +279,7 @@ def ip_in_cidrs(value: Any, cidrs: Iterable[str]) -> bool:
 def _read_text(path: str) -> str:
     if path == "-":
         return sys.stdin.read()
+    path = os.path.expanduser(path)
     if path.endswith(".gz"):
         with gzip.open(path, "rt", encoding="utf-8") as handle:
             return handle.read()
@@ -237,7 +299,12 @@ def load_records(path: str) -> List[Dict[str, Any]]:
     ``path`` may be ``-`` for stdin and may end in ``.gz``.
     """
 
-    text = _read_text(path)
+    try:
+        text = _read_text(path)
+    except OSError as exc:
+        raise InputError(
+            "cannot read {!r}: {}".format(path, exc.strerror or exc)
+        ) from exc
     stripped = text.strip()
     if not stripped:
         return []
@@ -271,14 +338,48 @@ def load_records(path: str) -> List[Dict[str, Any]]:
     return records
 
 
+def _write_direct(path: str, text: str) -> None:
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+
+
 def write_text(path: str, text: str) -> None:
+    """Write ``text`` as UTF-8, sanitized, and atomically for regular files.
+
+    Atomic replacement means a failed render cannot leave a truncated report
+    behind; the previous artifact stays intact instead.
+    """
+
+    text = sanitize_text(text)
     if path == "-":
         sys.stdout.write(text)
         if text and not text.endswith("\n"):
             sys.stdout.write("\n")
+        sys.stdout.flush()
         return
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(text)
+    if os.path.islink(path) or (os.path.exists(path) and not os.path.isfile(path)):
+        _write_direct(path, text)
+        return
+    tmp_path = "{}.tmp-{}".format(path, os.getpid())
+    try:
+        handle = open(tmp_path, "w", encoding="utf-8", newline="\n")
+    except OSError:
+        # Creating the sibling failed; write directly so the error names the
+        # real target instead of an internal temporary file.
+        _write_direct(path, text)
+        return
+    try:
+        with handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
 
 
 def write_json(path: str, value: Any) -> None:

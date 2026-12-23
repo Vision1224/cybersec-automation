@@ -63,7 +63,17 @@ python3 -m cybersec_automation run \
 pip install -e ".[dev]"
 cybersec --version
 bash examples/demo.sh
+
+# verify a built wheel in a clean environment
+python3 -m build --wheel
+python3 -m venv /tmp/cybersec-verify
+/tmp/cybersec-verify/bin/pip install dist/cybersec_automation-*.whl
+/tmp/cybersec-verify/bin/cybersec --version
+/tmp/cybersec-verify/bin/cybersec rules validate --rules config/rules.json
 ```
+
+`cybersec --version` must print the same version as `pyproject.toml`. The wheel bundles the
+default rule pack, so `cybersec run` works without the source tree.
 
 The run writes `report.json`, `report.md`, `report.html`, `findings.json`,
 `incidents.json`, `events.normalized.jsonl`, `events.unique.jsonl` and
@@ -104,7 +114,9 @@ cybersec run -i events.jsonl --rules config/rules.json -o out --fail-on critical
 ```
 
 Exit codes: `0` success, `1` invalid input/configuration, `2` a finding at or above
-`--fail-on` severity. `-` means stdin/stdout. `.gz` input is supported.
+`--fail-on` severity. `-` means stdin/stdout. `.gz` input is supported. Errors print a
+single `error:` line with no traceback, and validation happens before any artifact is
+written, so a failed run never leaves a partial report directory.
 
 ## Example run
 
@@ -258,24 +270,58 @@ severity counts, top rules/entities/techniques, hourly timeline, incidents with 
 and recommended actions, findings with evidence, dedupe/redaction/detection statistics.
 
 `report.md` is a review-friendly summary. `report.html` is a standalone, script-free page
-with inline CSS; all dynamic text is HTML-escaped. Re-render from JSON at any time:
+with inline CSS. Re-render from JSON at any time:
 
 ```bash
 cybersec report -i out/report.json -o out/report.html --format html
 ```
 
+Rendering treats every dynamic value as untrusted, because a log message or username can
+contain markup:
+
+| Format | Guarantee |
+|---|---|
+| HTML | no `<script>`, no event-handler attributes, no remote resources; every value escaped; CSP `default-src 'none'`; `referrer=no-referrer` |
+| Markdown | raw HTML neutralized to visible text; code spans, pipes and line breaks cannot break the document |
+| JSON | UTF-8, NUL-free, stable key order, validated against [`schema/report.schema.json`](schema/report.schema.json) |
+
+The report is accessible by construction: `lang`, heading order, landmarks, skip link,
+table captions, `scope`-ed headers, severity text that does not rely on colour, 4.5:1
+contrast, focus outlines and print styles. See [docs/safety.md](docs/safety.md).
+
+Reports are also privacy-safe to share as a bundle: the dataset input is recorded as a
+shareable label (working-directory-relative, `~/…` or a bare file name) and
+`run-summary.json` lists artifact file names only, never absolute paths.
+
 ## Tests
 
 ```bash
 pip install -e ".[dev]"
-pytest -q          # 254 tests: unit, integration and CLI
+pytest -q          # 324 tests: unit, integration, CLI and release gates
 ruff check .
+bash examples/demo.sh --check
 ```
 
 The suite covers timestamp/IO helpers, every adapter, redaction (including leak and
 idempotency checks), dedupe windows and weighted counts, severity factors, rule validation
-and every operator, all three rule kinds, correlation, report rendering/escaping, synthetic
-data guarantees and subprocess-level CLI behaviour.
+and every operator, all three rule kinds, correlation, synthetic data guarantees and
+subprocess-level CLI behaviour.
+
+Release gates added for this candidate:
+
+- **rendering safety**: hostile payloads (`<script>`, `onerror=`, `javascript:`, table
+  pipes, NUL bytes, lone surrogates) never become executable or broken markup in any format;
+- **accessibility**: landmarks, heading order, table captions/scopes, internal anchors and
+  WCAG AA contrast for the palette;
+- **consistency**: every finding, incident, entity, technique and timeline bucket in JSON
+  appears in Markdown and HTML, and summary counts match detail rows;
+- **privacy**: absolute paths, home directories and emails in input paths never reach
+  artifacts;
+- **error handling**: malformed input fails with exit code `1`, a one-line message and no
+  traceback, and never leaves partial artifacts;
+- **reproducibility**: `SOURCE_DATE_EPOCH` pins `generated_at`; repeated runs are
+  byte-identical and the committed `examples/output/` matches a fresh run;
+- **schema**: `report.json` validates against the published JSON Schema.
 
 ## Project layout
 
@@ -296,14 +342,18 @@ cybersec_automation/
   util.py         timestamps, hashing, JSON IO
   data/rules/     bundled detection rules
 config/           example rules, severity profile, redaction policy
+schema/           published JSON Schema for report.json
 examples/         synthetic datasets, demo script, committed sample output
 docs/             architecture, rules reference, safety notes
-tests/            pytest suite
+tests/            pytest suite and release gates
 ```
 
 ## Reproducibility
 
 - Deterministic generator (`--seed`) and deterministic rule evaluation.
+- `SOURCE_DATE_EPOCH` pins the report timestamp; `bash examples/demo.sh` sets it, so the
+  committed artifacts are byte-identical on every run. `bash examples/demo.sh --check`
+  regenerates them in a temporary directory and fails on any difference.
 - CI pins every action to an immutable commit SHA and bounds each job with a timeout and
   concurrency cancellation.
 - No runtime dependencies; the wheel bundles the default rules

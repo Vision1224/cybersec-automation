@@ -6,5 +6,5 @@ scores severity, evaluates configurable detection rules and renders incident
 reports. It performs no scanning, no network calls and no offensive actions.
 """
 
-__version__ = "0.1.0"
+__version__ = "1.0.0rc1"
 __all__ = ["__version__"]

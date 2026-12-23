@@ -51,11 +51,78 @@ Redaction is applied during normalization, before artifacts are written.
 ## Data handling
 
 - No network access at runtime; reports are local files.
-- HTML reports are self-contained, script-free and escaped, so they can be opened offline.
 - `--keep-raw` retains the original vendor record; redaction is applied to it, but review
   before sharing.
 - Generated artifacts may still contain hostnames, usernames and addresses. Treat them as
   sensitive operational data.
+- Input paths are written as shareable labels, not absolute paths: relative to the working
+  directory, home-relative (`~/cases/events.jsonl`) or a bare file name when the file is
+  elsewhere. `run-summary.json` lists artifact file names only, never directory paths, so a
+  report bundle does not disclose the analyst's machine layout or project directory names.
+
+## Report rendering safety
+
+Every report is generated from data that could contain hostile text (a `message` field, a
+username, a command line). Renderers treat all dynamic values as untrusted.
+
+HTML (`report.html`):
+
+- all dynamic text passes through one HTML escaper; `&`, `<`, `>`, `"` and `'` are encoded;
+- every attribute value is quoted and escaped; there is no `href`/`src` taken from data, so
+  `javascript:`, `data:` and `vbscript:` URLs never reach an attribute;
+- the document contains no `<script>` elements, no event-handler attributes, no remote
+  images, fonts or stylesheets;
+- a `<meta http-equiv="Content-Security-Policy">` with `default-src 'none'` and an inline
+  style allowance blocks script execution even if a browser extension or a future edit
+  introduces markup; `referrer` is `no-referrer`;
+- control characters, NUL bytes and unpaired UTF-16 surrogates are replaced with U+FFFD
+  before escaping, so a single malformed byte cannot produce broken or unopenable output.
+
+Markdown (`report.md`):
+
+- raw HTML is neutralized: `<script>`, `<img onerror=…>` and similar payloads are rendered as
+  visible text via entity escaping, so a Markdown viewer that permits inline HTML cannot
+  execute them;
+- code spans fall back to escaped text when a value contains `<`, `>` or `&`, and pipes are
+  escaped so a value cannot break a table row;
+- headings, list items and table cells are single-line: line breaks inside a value cannot
+  inject new blocks.
+
+JSON (`report.json`):
+
+- UTF-8, no NUL bytes, parseable by `json.loads`;
+- stable key order and a published schema in
+  [`schema/report.schema.json`](../schema/report.schema.json) (JSON Schema 2020-12) so a
+  consumer can validate before trusting a field.
+
+Artifacts are written atomically (temporary file plus `os.replace`) with UTF-8 and
+`\n` line endings. A failed render never leaves a half-written report behind.
+
+## Accessibility
+
+The HTML report targets WCAG 2.1 AA for a static document:
+
+- `<html lang="en">`, one `<h1>` and a heading order without skipped levels;
+- landmarks: `header`, `nav`, `main`, `footer`, plus a "Skip to report content" link;
+- every table has a `<caption>`, column headers with `scope="col"` and a row header with
+  `scope="row"`;
+- severity is never conveyed by colour alone: the badge text is the severity name, and the
+  severity is repeated in the row header;
+- body and badge colours meet a 4.5:1 contrast ratio against their backgrounds; the palette
+  is pinned by a test;
+- visible `:focus-visible` outlines, `prefers-reduced-motion` and `@media print` rules;
+- severity and time columns do not wrap in a way that separates a value from its label.
+
+## Reproducible output
+
+- `SOURCE_DATE_EPOCH` pins the report timestamp. `examples/demo.sh` pins it by default, so
+  the committed artifacts are byte-for-byte reproducible.
+- `bash examples/demo.sh --check` regenerates the artifacts in a temporary directory and
+  fails if they differ from `examples/output/`; CI runs it on every change. It also asserts
+  that the JSON artifacts parse, the HTML is script-free with accessible tables, and every
+  artifact is valid UTF-8.
+- `cybersec run` writes the same bytes for the same input, rule set and epoch; only
+  `generated_at` changes when the epoch changes.
 
 ## Operational guardrails
 
