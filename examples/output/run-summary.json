@@ -4,7 +4,7 @@
     "version": "0.1.0",
     "mode": "offline-defensive"
   },
-  "generated_at": "2026-12-23T00:01:02Z",
+  "generated_at": "2026-12-23T01:17:56Z",
   "input": "examples/events/mixed.jsonl",
   "artifacts": {
     "events": "examples/output/events.normalized.jsonl",

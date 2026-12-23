@@ -32,6 +32,6 @@ Out of scope:
 
 - no network access at runtime;
 - no credentials required or read;
-- synthetic-only processing enforced by default;
-- redaction applied before artifacts are written;
+- synthetic-only processing enforced on every CLI ingestion path, with no opt-out flag;
+- redaction applied before artifacts are written and not disableable;
 - deterministic, auditable rule evaluation.

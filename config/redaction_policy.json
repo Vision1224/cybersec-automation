@@ -1,6 +1,5 @@
 {
   "version": 1,
-  "enabled": true,
   "mode": "mask",
   "salt": "",
   "redact_ips": false,

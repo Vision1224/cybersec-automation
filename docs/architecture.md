@@ -87,7 +87,7 @@ Only `generated_at` changes.
 |---|---|
 | Unreadable/invalid JSON | `InputError` with file/line, CLI exit 1 |
 | Missing/invalid timestamp | `NormalizationError` naming the record index |
-| Non-synthetic input in `run` | `NormalizationError` unless `--allow-non-synthetic` |
+| Non-synthetic input (any CLI ingestion path) | `NormalizationError`/`CliError`; no opt-out flag |
 | Invalid rules | `RuleError` with rule id and path |
 | Invalid policy/profile | `ValueError`/`SeverityProfileError` at load time |
 | `--fail-on` threshold reached | CLI exit 2 after artifacts are written |

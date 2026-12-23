@@ -1,6 +1,6 @@
 # Security Incident Summary
 
-- **Generated:** 2026-12-23T00:01:02Z
+- **Generated:** 2026-12-23T01:17:56Z
 - **Tool:** cybersec-automation 0.1.0 (offline-defensive)
 - **Input:** `examples/events/mixed.jsonl`
 - **Dataset:** synthetic
