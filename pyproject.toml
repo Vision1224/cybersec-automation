@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cybersec-automation"
+version = "0.1.0"
+description = "Offline defensive security toolkit: event normalization, dedupe, severity scoring, configurable detection rules and incident reports"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "cybersec-automation contributors" }]
+keywords = ["security", "defensive", "soc", "detection", "incident-response", "cli"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Intended Audience :: Information Technology",
+  "Topic :: Security",
+  "Operating System :: OS Independent",
+  "Environment :: Console",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0", "ruff>=0.4", "PyYAML>=6.0"]
+yaml = ["PyYAML>=6.0"]
+
+[project.scripts]
+cybersec = "cybersec_automation.cli:main"
+
+[project.urls]
+Documentation = "https://github.com/Vision1224/cybersec-automation#readme"
+Source = "https://github.com/Vision1224/cybersec-automation"
+
+[tool.setuptools.packages.find]
+include = ["cybersec_automation*"]
+
+[tool.setuptools.package-data]
+cybersec_automation = ["data/*.json", "data/**/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = ["error::DeprecationWarning:cybersec_automation.*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+src = ["cybersec_automation", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011"]

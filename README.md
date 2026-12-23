@@ -1,2 +1,314 @@
 # cybersec-automation
-Security automation scripts and API integration examples
+
+An offline, dependency-free Python toolkit for **defensive** security operations. It turns
+messy security telemetry into a normalized event stream, removes duplicate noise, scores
+severity with an explainable model, evaluates configurable detection rules, correlates
+findings into incidents and renders incident-summary reports in JSON, Markdown and HTML.
+
+Everything runs locally against **synthetic security events**. The toolkit performs no
+network calls, uses no credentials and contains no offensive capability.
+
+```
+raw JSON/JSONL  ->  normalize  ->  severity  ->  dedupe  ->  detect  ->  correlate  ->  report
+   (5 vendors)      (canonical)    (scored)     (unique)    (rules)     (incidents)    (json/md/html)
+```
+
+## Why this exists
+
+Security teams drown in heterogeneous, duplicated and inconsistently severe alerts. This
+project demonstrates the boring, essential engineering underneath a SOC pipeline:
+
+- one canonical schema for events from endpoint, authentication, firewall, cloud-audit and
+  IDS sources, with automatic source detection;
+- deterministic duplicate suppression that **keeps the suppressed count** so thresholds
+  still fire;
+- a transparent severity score where every point is attributed to a factor;
+- a validated, declarative rule language (match / threshold / sequence) with no code
+  changes required to add a detection;
+- incident correlation with defensive response guidance;
+- sensitive-data redaction that is idempotent and does not destroy detection fields.
+
+## Safety and scope
+
+| Property | Value |
+|---|---|
+| Network access | none (no sockets, no HTTP clients, no scanners) |
+| Credentials | none required or read |
+| Input | synthetic events only (`"synthetic": true`), enforced by default in `run` |
+| Offensive capability | none (no exploitation, no payloads, no scanning) |
+| Runtime | Python 3.9+, standard library only |
+
+`run` refuses non-synthetic input unless `--allow-non-synthetic` is passed explicitly.
+Library-level stages can process other JSON, but the documented and tested workflow is
+synthetic-only. See [docs/safety.md](docs/safety.md).
+
+## Quick start
+
+```bash
+git clone https://github.com/Vision1224/cybersec-automation.git
+cd cybersec-automation
+
+# no installation needed:
+python3 -m cybersec_automation run \
+  -i examples/events/mixed.jsonl \
+  --rules config/rules.json \
+  -o /tmp/incident-run
+
+# optional install (adds the `cybersec` console script):
+pip install -e ".[dev]"
+cybersec --version
+bash examples/demo.sh
+```
+
+The run writes `report.json`, `report.md`, `report.html`, `findings.json`,
+`incidents.json`, `events.normalized.jsonl`, `events.unique.jsonl` and
+`run-summary.json` into the output directory. Open `report.html` in a browser — it is
+self-contained and loads nothing from the network.
+
+A committed example report lives in [examples/output/report.md](examples/output/report.md)
+and [examples/output/report.html](examples/output/report.html).
+
+## CLI reference
+
+```
+cybersec generate    generate deterministic synthetic events
+cybersec normalize   map raw vendor events onto the canonical schema
+cybersec dedupe      suppress duplicate events inside a time window
+cybersec classify    re-score event severity
+cybersec detect      evaluate detection rules and write findings
+cybersec report      re-render a saved JSON report as Markdown/HTML
+cybersec run         full pipeline + all report artifacts
+cybersec rules       validate | list detection rules
+cybersec adapters    list supported source adapters
+```
+
+Common patterns:
+
+```bash
+# 1. generate a reproducible dataset
+cybersec generate --scenario mixed --count 80 --seed 7 -o events.jsonl
+
+# 2. inspect what the normalizer produced
+cybersec normalize -i events.jsonl -o normalized.jsonl
+cybersec dedupe -i normalized.jsonl -o unique.jsonl --stats-out dedupe.json
+cybersec classify -i unique.jsonl -o scored.jsonl --profile config/severity_profile.json
+cybersec detect -i scored.jsonl --rules config/rules.json -o findings.json
+
+# 3. end-to-end, failing CI when a critical finding exists
+cybersec run -i events.jsonl --rules config/rules.json -o out --fail-on critical
+```
+
+Exit codes: `0` success, `1` invalid input/configuration, `2` a finding at or above
+`--fail-on` severity. `-` means stdin/stdout. `.gz` input is supported.
+
+## Example run
+
+`bash examples/demo.sh` on the committed dataset prints:
+
+```
+input: examples/events/mixed.jsonl (76 records)
+normalized: 66 unique events (auth=16, cloud_audit=10, edr=12, firewall=27, ids=1)
+duplicates suppressed: 10 (13.2%)
+findings: 14 (critical=4, high=7, medium=3, low=0, info=0)
+incidents: 5
+redactions: 29 (aws_access_key=2, email=22, password_assignment=2, secret_field=3)
+
+INC-0001  critical  Repeated failed logins for one account and source - user=alice
+INC-0002  critical  Sustained inbound denies from one source - src_ip=198.51.100.23
+INC-0003  critical  Cloud IAM privilege escalation - user=bob
+INC-0004  high      Remote service execution utility - user=svc_backup
+INC-0005  high      Bulk transfer utility started - user=dave
+```
+
+## Normalization
+
+Each adapter maps a vendor shape onto one flat, rule-friendly event schema. Adapters are
+auto-detected by signature fields; force one with `--source edr`.
+
+| Adapter | Signature fields | Typical event types |
+|---|---|---|
+| `edr` | `@timestamp`, `event.category`, `process.name`, `host.name` | `process_start`, `network_connection`, `file_change`, `credential_access` |
+| `auth` | `result`, `service`, `method`, `src` | `login_success`, `login_failure`, `mfa_failure`, `logout` |
+| `firewall` | `src_ip`, `dst_ip`, `dport`, `verdict` | `network_allow`, `network_deny`, `network_flow` |
+| `cloud_audit` | `eventName`, `eventTime`, `sourceIPAddress`, `userIdentity` | `iam_change`, `privilege_escalation`, `defense_evasion`, `credential_access`, `config_change` |
+| `ids` | `signature`, `alert_time`, `sig_id` | `ids_alert` |
+| `generic` | `timestamp`/`ts`/`time` plus common keys | best-effort fallback |
+
+Canonical fields include `event_id`, `timestamp` (UTC), `source_type`, `event_type`,
+`action`, `outcome`, `severity`, `user`, `privileged`, `src_ip`/`src_internal`,
+`dst_ip`/`dst_port`, `host`, `asset_criticality`, `process_name`/`process_cmdline`,
+`protocol`, `bytes_out`, `mitre`, `tags`, `message`, `attributes`, `synthetic`,
+`fingerprint`, `duplicate_of`, `duplicate_count` and `severity_factors`.
+
+Unknown vendor fields are preserved under `attributes`; `--keep-raw` also retains the
+original record.
+
+## Duplicate detection
+
+Events are fingerprinted over configurable key fields
+(`source_type, event_type, action, outcome, user, src_ip, dst_ip, dst_port, host,
+process_name`) inside a suppression window (default 300 s). Duplicates are marked with
+`duplicate_of` and **their count is folded into the surviving event** as
+`duplicate_count`.
+
+That last detail matters: a feed that replays the same failed login five times still counts
+as five events for threshold and sequence rules, while reports show how much noise was
+suppressed. `dedupe.mode=exact` suppresses across the whole run instead of a window.
+
+## Severity model
+
+Severity is additive and explainable: `base_event_type + context adjustments`, clamped to
+0–100, mapped through configurable thresholds.
+
+| Factor | Example |
+|---|---|
+| Base event type | `credential_access` 70, `login_failure` 20, `logout` 2 |
+| Privileged account | +15 |
+| Service account | +5 |
+| External source | +10 |
+| Internal source | −5 |
+| Asset criticality | +5 / +15 / +25 |
+| MITRE technique | +10…+25 |
+| Large outbound transfer | +20 above 50 MB |
+| Source severity hint | floor only (never downgrades) |
+
+Every delta is written to `severity_factors`, for example:
+
+```json
+{"severity": "critical", "severity_factors": [
+  {"factor": "base_event_type", "detail": "credential_access", "delta": 70},
+  {"factor": "privileged_account", "detail": "bob", "delta": 20},
+  {"factor": "external_source", "detail": "203.0.113.201", "delta": 12}
+]}
+```
+
+Override the profile with `--profile config/severity_profile.json`.
+
+## Detection rules
+
+Rules are JSON (YAML is accepted when PyYAML is installed) and validated before use.
+
+```json
+{
+  "id": "AUTH-001",
+  "name": "Repeated failed logins for one account and source",
+  "kind": "threshold",
+  "severity": "high",
+  "group_by": ["user", "src_ip"],
+  "window_seconds": 300,
+  "threshold": 5,
+  "condition": {"all": [{"field": "event_type", "op": "eq", "value": "login_failure"}]},
+  "mitre": ["T1110"],
+  "tags": ["authentication"]
+}
+```
+
+- `match` — evaluate a condition per event (optionally grouped into one finding per group
+  per window);
+- `threshold` — count matching events per `group_by` inside a sliding window;
+- `sequence` — ordered steps with optional `min_count` per step (for example
+  *N failures then a success*).
+
+Conditions support `all` / `any` / `none` / `not` groups and the operators `eq`, `ne`,
+`ieq`, `contains`, `icontains`, `not_contains`, `startswith`, `endswith`, `regex`, `in`,
+`not_in`, `gt`, `gte`, `lt`, `lte`, `cidr`, `exists`, `not_exists`. Fields are addressed
+by name (`src_ip`) or path (`attributes.rule.name`). Invalid ids, kinds, severities,
+windows, thresholds, regexes and CIDRs are rejected with a precise error.
+
+The bundled rule set (15 rules) covers brute force, credential dumping, remote service
+execution, bulk exfiltration, cloud IAM changes, audit-logging tampering, secret access,
+perimeter denies and scanning. See [docs/rules.md](docs/rules.md) for the full schema and
+authoring guide.
+
+## Redaction
+
+Redaction runs during normalization, before anything is written or reported.
+
+| Mode | Output |
+|---|---|
+| `mask` | `<REDACTED:email>` |
+| `hash` | `<HASH:email:9f2c…>` (salted SHA-256) |
+| `partial` | `a***@example.com`, `***1111` |
+
+Detected: private keys, AWS keys, GitHub/Slack tokens, JWTs, bearer tokens, password/API-key
+assignments (including JSON key/value pairs), database URLs with credentials, credit cards
+(Luhn-validated), SSNs, emails and phone numbers. IP redaction is opt-in
+(`--redact-ips`).
+
+Redaction is **idempotent** and preserves detection fields (`user`, `src_ip`,
+`event_type`, `event_id`, process names). Use `--mode hash --salt "$SECRET"` for
+pseudonymization; without a salt the digest is reproducible across runs.
+
+## Reporting
+
+`report.json` is the machine-readable contract (schema version `1.0`): dataset metadata,
+severity counts, top rules/entities/techniques, hourly timeline, incidents with timelines
+and recommended actions, findings with evidence, dedupe/redaction/detection statistics.
+
+`report.md` is a review-friendly summary. `report.html` is a standalone, script-free page
+with inline CSS; all dynamic text is HTML-escaped. Re-render from JSON at any time:
+
+```bash
+cybersec report -i out/report.json -o out/report.html --format html
+```
+
+## Tests
+
+```bash
+pip install -e ".[dev]"
+pytest -q          # 236 tests: unit, integration and CLI
+ruff check .
+```
+
+The suite covers timestamp/IO helpers, every adapter, redaction (including leak and
+idempotency checks), dedupe windows and weighted counts, severity factors, rule validation
+and every operator, all three rule kinds, correlation, report rendering/escaping, synthetic
+data guarantees and subprocess-level CLI behaviour.
+
+## Project layout
+
+```
+cybersec_automation/
+  cli.py          argparse CLI and artifact writing
+  pipeline.py     orchestration of all stages
+  normalize.py    source adapters -> canonical events
+  redact.py       sensitive-data redaction
+  dedupe.py       fingerprinting and window suppression
+  severity.py     explainable scoring
+  rules.py        rule loading, validation, condition evaluation
+  detect.py       match / threshold / sequence engine
+  incidents.py    correlation and defensive playbooks
+  report.py       JSON / Markdown / HTML rendering
+  synth.py        deterministic synthetic event generator
+  models.py       event, finding and incident models
+  util.py         timestamps, hashing, JSON IO
+  data/rules/     bundled detection rules
+config/           example rules, severity profile, redaction policy
+examples/         synthetic datasets, demo script, committed sample output
+docs/             architecture, rules reference, safety notes
+tests/            pytest suite
+```
+
+## Reproducibility
+
+- Deterministic generator (`--seed`) and deterministic rule evaluation.
+- No runtime dependencies; the wheel bundles the default rules
+  (`cybersec_automation/data/rules/default_rules.json`).
+- Clean checkout check:
+
+```bash
+git clone <repo> && cd cybersec-automation
+python3 -m pytest -q
+python3 -m cybersec_automation run -i examples/events/mixed.jsonl -o /tmp/out --quiet
+```
+
+## Limitations
+
+- Detection quality is bounded by the synthetic scenarios; there are no live integrations.
+- Correlation is entity + time-window based (no graph analytics).
+- Rule language is intentionally small; it does not execute code.
+- Reports are point-in-time; there is no long-term storage or case management.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

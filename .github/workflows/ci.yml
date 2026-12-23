@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (py${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Lint
+        run: ruff check .
+      - name: Test
+        run: pytest -q
+      - name: CLI smoke test
+        run: |
+          cybersec --version
+          cybersec rules validate --rules config/rules.json
+          cybersec adapters
+      - name: End-to-end demo
+        run: bash examples/demo.sh
+      - name: Verify no synthetic secrets leak into artifacts
+        run: |
+          if grep -R -E "AKIAIOSFODNN7EXAMPLE|Exfil#2026|ghp_A1b2" examples/output; then
+            echo "secret leaked into artifacts" >&2
+            exit 1
+          fi
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: incident-report-py${{ matrix.python-version }}
+          path: examples/output
+          if-no-files-found: error

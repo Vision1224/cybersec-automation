@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security Incident Summary - 2026-12-23T00:01:02Z</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  margin: 0; background: #f1f5f9; color: #0f172a; line-height: 1.5; }
+header { background: #0f172a; color: #f8fafc; padding: 28px 32px; }
+header h1 { margin: 0 0 6px; font-size: 26px; }
+header p { margin: 0; color: #cbd5e1; font-size: 14px; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 20px 60px; }
+section { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px;
+  padding: 20px 24px; margin-bottom: 20px; }
+h2 { font-size: 18px; margin: 0 0 14px; }
+h3 { font-size: 15px; margin: 18px 0 8px; }
+h4 { font-size: 14px; margin: 14px 0 6px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+.card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; }
+.card-value { font-size: 24px; font-weight: 700; }
+.card-label { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #64748b; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; }
+th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+th { background: #f8fafc; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: #475569; }
+.badge { display: inline-block; color: #fff; border-radius: 999px; padding: 1px 9px;
+  font-size: 11px; font-weight: 700; letter-spacing: .04em; }
+.incident { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; margin-bottom: 14px; }
+.incident summary { cursor: pointer; font-size: 14px; }
+.meta { color: #475569; font-size: 12px; margin: 8px 0; }
+code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+.notice { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a;
+  padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 20px; }
+footer { text-align: center; color: #64748b; font-size: 12px; padding: 20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Security Incident Summary</h1>
+  <p>Generated 2026-12-23T00:01:02Z by cybersec-automation
+     0.1.0 &middot; offline defensive analysis</p>
+</header>
+<main>
+  <div class="notice">
+    This report was produced offline from synthetic security events.
+    No external systems were contacted and no credentials were used.
+    Input: <code>examples/events/mixed.jsonl</code>.
+  </div>
+  <section>
+    <h2>Executive summary</h2>
+    <div class="cards"><div class="card"><div class="card-value">76</div><div class="card-label">Events</div></div><div class="card"><div class="card-value">66</div><div class="card-label">Unique</div></div><div class="card"><div class="card-value">14</div><div class="card-label">Findings</div></div><div class="card"><div class="card-value">5</div><div class="card-label">Incidents</div></div><div class="card"><div class="card-value">4</div><div class="card-label">Critical</div></div><div class="card"><div class="card-value">7</div><div class="card-label">High</div></div></div>
+    <h3>Findings and incidents by severity</h3>
+    <table><thead><tr><th>Severity</th><th>Findings</th><th>Incidents</th></tr></thead>
+    <tbody><tr><td><span class="badge" style="background:#7f1d1d">CRITICAL</span></td><td>4</td><td>3</td></tr><tr><td><span class="badge" style="background:#b91c1c">HIGH</span></td><td>7</td><td>2</td></tr><tr><td><span class="badge" style="background:#b45309">MEDIUM</span></td><td>3</td><td>0</td></tr><tr><td><span class="badge" style="background:#1d4ed8">LOW</span></td><td>0</td><td>0</td></tr><tr><td><span class="badge" style="background:#475569">INFO</span></td><td>0</td><td>0</td></tr></tbody></table>
+    <h3>Top detection rules</h3>
+    <table><thead><tr><th>Rule</th><th>Name</th><th>Findings</th></tr></thead>
+    <tbody><tr><td>CLOUD-002</td><td>Cloud audit logging tampering</td><td>2</td></tr><tr><td>AUTH-003</td><td>Failed logins followed by a successful login</td><td>1</td></tr><tr><td>EDR-001</td><td>Credential dumping tool observed</td><td>1</td></tr><tr><td>AUTH-001</td><td>Repeated failed logins for one account and source</td><td>1</td></tr><tr><td>AUTH-002</td><td>Privileged login from an external address</td><td>1</td></tr></tbody></table>
+  </section>
+  <section>
+    <h2>Incidents</h2>
+    
+            <details class="incident" open>
+              <summary>INC-0001 <span class="badge" style="background:#7f1d1d">CRITICAL</span>
+                <strong>Repeated failed logins for one account and source - user=alice</strong></summary>
+              <p class="meta">2026-12-20T09:00:00Z &rarr; 2026-12-20T09:06:40Z
+                &middot; 13 events &middot; user=<code>alice</code>, src_ip=<code>203.0.113.44</code>, host=<code>srv-dc01.example.com</code>, dst_host=<code>srv-dc01.example.com</code></p>
+              <table><thead><tr><th>Time</th><th>Rule</th><th>Severity</th><th>Events</th><th>Summary</th></tr></thead>
+              <tbody><tr><td>2026-12-20T09:00:00Z</td><td>AUTH-001</td><td><span class="badge" style="background:#b91c1c">HIGH</span></td><td>6</td><td>Five or more failed authentications for the same account from the same source address within five minutes.</td></tr><tr><td>2026-12-20T09:00:00Z</td><td>AUTH-003</td><td><span class="badge" style="background:#7f1d1d">CRITICAL</span></td><td>5</td><td>Three failed authentications for an account followed by a success within ten minutes, consistent with password guessing that succeeded.</td></tr><tr><td>2026-12-20T09:06:00Z</td><td>AUTH-004</td><td><span class="badge" style="background:#b45309">MEDIUM</span></td><td>1</td><td>A privileged account failed multi-factor authentication from an external address.</td></tr><tr><td>2026-12-20T09:06:40Z</td><td>AUTH-002</td><td><span class="badge" style="background:#b91c1c">HIGH</span></td><td>1</td><td>A privileged account authenticated successfully from an address outside the internal network.</td></tr></tbody></table>
+              <h4>Recommended defensive actions</h4>
+              <ul><li>Rate-limit or block the source address and verify the account lockout policy.</li><li>Confirm the account owner initiated the session; reset credentials and enforce MFA if not.</li><li>Review authentication telemetry and confirm the account owner initiated the activity.</li><li>Open an incident record and notify the on-call security analyst.</li><li>Validate the correlated finding against the original telemetry before closing.</li></ul>
+            </details>
+            <details class="incident" open>
+              <summary>INC-0002 <span class="badge" style="background:#7f1d1d">CRITICAL</span>
+                <strong>Sustained inbound denies from one source - src_ip=198.51.100.23</strong></summary>
+              <p class="meta">2026-12-20T09:10:00Z &rarr; 2026-12-20T09:30:40Z
+                &middot; 26 events &middot; src_ip=<code>198.51.100.23</code>, host=<code>fw-edge-01.example.com</code>, dst_ip=<code>10.10.0.20</code>, user=<code>carol</code></p>
+              <table><thead><tr><th>Time</th><th>Rule</th><th>Severity</th><th>Events</th><th>Summary</th></tr></thead>
+              <tbody><tr><td>2026-12-20T09:10:00Z</td><td>FW-002</td><td><span class="badge" style="background:#b45309">MEDIUM</span></td><td>15</td><td>Fifteen or more denied inbound connections from the same source within five minutes, consistent with scanning.</td></tr><tr><td>2026-12-20T09:10:04Z</td><td>FW-001</td><td><span class="badge" style="background:#b45309">MEDIUM</span></td><td>9</td><td>The edge firewall denied external traffic to remote-administration or database ports from one source.</td></tr><tr><td>2026-12-20T09:30:00Z</td><td>CLOUD-002</td><td><span class="badge" style="background:#7f1d1d">CRITICAL</span></td><td>1</td><td>Audit logging was stopped or deleted in the cloud control plane.</td></tr><tr><td>2026-12-20T09:30:40Z</td><td>CLOUD-002</td><td><span class="badge" style="background:#7f1d1d">CRITICAL</span></td><td>1</td><td>Audit logging was stopped or deleted in the cloud control plane.</td></tr></tbody></table>
+              <h4>Recommended defensive actions</h4>
+              <ul><li>Restore audit logging and review the logging gap for unrecorded activity.</li><li>Review the cloud audit trail for adjacent API calls by the same principal.</li><li>Review firewall and IDS logs for the same source over the last 24 hours.</li><li>Open an incident record and notify the on-call security analyst.</li><li>Validate the correlated finding against the original telemetry before closing.</li></ul>
+            </details>
+            <details class="incident" open>
+              <summary>INC-0003 <span class="badge" style="background:#7f1d1d">CRITICAL</span>
+                <strong>Cloud IAM privilege escalation - user=bob</strong></summary>
+              <p class="meta">2026-12-20T09:25:00Z &rarr; 2026-12-20T09:26:20Z
+                &middot; 2 events &middot; user=<code>bob</code>, src_ip=<code>192.0.2.77</code>, host=<code>ws-027.example.com</code>, process_name=<code>mimikatz_sim</code></p>
+              <table><thead><tr><th>Time</th><th>Rule</th><th>Severity</th><th>Events</th><th>Summary</th></tr></thead>
+              <tbody><tr><td>2026-12-20T09:25:00Z</td><td>CLOUD-001</td><td><span class="badge" style="background:#b91c1c">HIGH</span></td><td>1</td><td>An identity or role policy change granted elevated permissions in the cloud control plane.</td></tr><tr><td>2026-12-20T09:26:20Z</td><td>EDR-001</td><td><span class="badge" style="background:#7f1d1d">CRITICAL</span></td><td>1</td><td>Endpoint telemetry shows a known credential-dumping utility or a credential-access event.</td></tr></tbody></table>
+              <h4>Recommended defensive actions</h4>
+              <ul><li>Isolate the endpoint, preserve volatile evidence and rotate credentials exposed on the host.</li><li>Collect endpoint telemetry and check the process lineage for persistence.</li><li>Validate the IAM change against an approved change record and revert if unapproved.</li><li>Review the cloud audit trail for adjacent API calls by the same principal.</li><li>Open an incident record and notify the on-call security analyst.</li><li>Validate the correlated finding against the original telemetry before closing.</li></ul>
+            </details>
+            <details class="incident" open>
+              <summary>INC-0004 <span class="badge" style="background:#b91c1c">HIGH</span>
+                <strong>Remote service execution utility - user=svc_backup</strong></summary>
+              <p class="meta">2026-12-20T09:16:20Z &rarr; 2026-12-20T09:16:20Z
+                &middot; 1 events &middot; user=<code>svc_backup</code>, host=<code>srv-dc01.example.com</code>, process_name=<code>psexec_sim</code></p>
+              <table><thead><tr><th>Time</th><th>Rule</th><th>Severity</th><th>Events</th><th>Summary</th></tr></thead>
+              <tbody><tr><td>2026-12-20T09:16:20Z</td><td>EDR-003</td><td><span class="badge" style="background:#b91c1c">HIGH</span></td><td>1</td><td>A remote service execution utility was started on an endpoint, consistent with lateral movement.</td></tr></tbody></table>
+              <h4>Recommended defensive actions</h4>
+              <ul><li>Review lateral authentication logs and confirm the remote session was authorized.</li><li>Collect endpoint telemetry and check the process lineage for persistence.</li><li>Open an incident record and notify the on-call security analyst.</li><li>Validate the correlated finding against the original telemetry before closing.</li></ul>
+            </details>
+            <details class="incident" open>
+              <summary>INC-0005 <span class="badge" style="background:#b91c1c">HIGH</span>
+                <strong>Bulk transfer utility started - user=dave</strong></summary>
+              <p class="meta">2026-12-20T09:20:00Z &rarr; 2026-12-20T09:21:40Z
+                &middot; 4 events &middot; user=<code>dave</code>, host=<code>ws-014.example.com</code>, process_name=<code>rclone_sim</code>, src_ip=<code>10.10.0.20</code>, dst_ip=<code>203.0.113.201</code></p>
+              <table><thead><tr><th>Time</th><th>Rule</th><th>Severity</th><th>Events</th><th>Summary</th></tr></thead>
+              <tbody><tr><td>2026-12-20T09:20:00Z</td><td>EDR-002</td><td><span class="badge" style="background:#b91c1c">HIGH</span></td><td>2</td><td>A bulk copy utility associated with data staging or exfiltration was started on an endpoint.</td></tr><tr><td>2026-12-20T09:21:00Z</td><td>DATA-001</td><td><span class="badge" style="background:#b91c1c">HIGH</span></td><td>1</td><td>An internal host sent more than 50 MB to a destination in a single connection.</td></tr><tr><td>2026-12-20T09:21:40Z</td><td>CLOUD-003</td><td><span class="badge" style="background:#b91c1c">HIGH</span></td><td>1</td><td>A cloud secret was read by a principal calling from outside the internal network.</td></tr></tbody></table>
+              <h4>Recommended defensive actions</h4>
+              <ul><li>Inspect outbound transfer logs, confirm the data classification and block the destination if unauthorized.</li><li>Collect endpoint telemetry and check the process lineage for persistence.</li><li>Confirm the data classification of the transfer and contact the data owner.</li><li>Review firewall and IDS logs for the same source over the last 24 hours.</li><li>Review the cloud audit trail for adjacent API calls by the same principal.</li><li>Open an incident record and notify the on-call security analyst.</li></ul>
+            </details>
+  </section>
+  <section>
+    <h2>Findings</h2>
+    <table><thead><tr><th>ID</th><th>Severity</th><th>Rule</th><th>Kind</th><th>Events</th><th>First seen</th></tr></thead>
+    <tbody><tr><td>FND-0001</td><td><span class="badge" style="background:#7f1d1d">CRITICAL</span></td><td>AUTH-003 Failed logins followed by a successful login</td><td>sequence</td><td>5</td><td>2026-12-20T09:00:00Z</td></tr><tr><td>FND-0002</td><td><span class="badge" style="background:#7f1d1d">CRITICAL</span></td><td>EDR-001 Credential dumping tool observed</td><td>match</td><td>1</td><td>2026-12-20T09:26:20Z</td></tr><tr><td>FND-0003</td><td><span class="badge" style="background:#7f1d1d">CRITICAL</span></td><td>CLOUD-002 Cloud audit logging tampering</td><td>match</td><td>1</td><td>2026-12-20T09:30:00Z</td></tr><tr><td>FND-0004</td><td><span class="badge" style="background:#7f1d1d">CRITICAL</span></td><td>CLOUD-002 Cloud audit logging tampering</td><td>match</td><td>1</td><td>2026-12-20T09:30:40Z</td></tr><tr><td>FND-0005</td><td><span class="badge" style="background:#b91c1c">HIGH</span></td><td>AUTH-001 Repeated failed logins for one account and source</td><td>threshold</td><td>6</td><td>2026-12-20T09:00:00Z</td></tr><tr><td>FND-0006</td><td><span class="badge" style="background:#b91c1c">HIGH</span></td><td>AUTH-002 Privileged login from an external address</td><td>match</td><td>1</td><td>2026-12-20T09:06:40Z</td></tr><tr><td>FND-0007</td><td><span class="badge" style="background:#b91c1c">HIGH</span></td><td>EDR-003 Remote service execution utility</td><td>match</td><td>1</td><td>2026-12-20T09:16:20Z</td></tr><tr><td>FND-0008</td><td><span class="badge" style="background:#b91c1c">HIGH</span></td><td>EDR-002 Bulk transfer utility started</td><td>match</td><td>2</td><td>2026-12-20T09:20:00Z</td></tr><tr><td>FND-0009</td><td><span class="badge" style="background:#b91c1c">HIGH</span></td><td>DATA-001 Large outbound transfer from an internal host</td><td>match</td><td>1</td><td>2026-12-20T09:21:00Z</td></tr><tr><td>FND-0010</td><td><span class="badge" style="background:#b91c1c">HIGH</span></td><td>CLOUD-003 Secret access from an external address</td><td>match</td><td>1</td><td>2026-12-20T09:21:40Z</td></tr><tr><td>FND-0011</td><td><span class="badge" style="background:#b91c1c">HIGH</span></td><td>CLOUD-001 Cloud IAM privilege escalation</td><td>match</td><td>1</td><td>2026-12-20T09:25:00Z</td></tr><tr><td>FND-0012</td><td><span class="badge" style="background:#b45309">MEDIUM</span></td><td>AUTH-004 MFA failure for a privileged account</td><td>match</td><td>1</td><td>2026-12-20T09:06:00Z</td></tr><tr><td>FND-0013</td><td><span class="badge" style="background:#b45309">MEDIUM</span></td><td>FW-002 Sustained inbound denies from one source</td><td>threshold</td><td>15</td><td>2026-12-20T09:10:00Z</td></tr><tr><td>FND-0014</td><td><span class="badge" style="background:#b45309">MEDIUM</span></td><td>FW-001 Inbound deny to a sensitive service port</td><td>match</td><td>9</td><td>2026-12-20T09:10:04Z</td></tr></tbody></table>
+  </section>
+  <section>
+    <h2>Data handling</h2>
+    <p>Redaction mode: <strong>mask</strong> &middot;
+       Redactions applied: <strong>29</strong></p>
+    <p>Redacted types: aws_access_key (2), email (22), password_assignment (2), secret_field (3)</p>
+    <p>Duplicate suppression: 10 of
+       76 events
+       (ratio 0.1316).</p>
+  </section>
+</main>
+<footer>cybersec-automation &middot; offline defensive security toolkit &middot; synthetic data only</footer>
+</body>
+</html>

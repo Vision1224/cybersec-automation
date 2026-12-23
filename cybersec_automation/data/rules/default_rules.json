@@ -1,0 +1,505 @@
+{
+  "version": 1,
+  "metadata": {
+    "name": "cybersec-automation default rules",
+    "description": "Defensive detections for synthetic authentication, endpoint, firewall, cloud-audit and IDS telemetry.",
+    "synthetic_only": true,
+    "author": "cybersec-automation contributors"
+  },
+  "rules": [
+    {
+      "id": "AUTH-001",
+      "name": "Repeated failed logins for one account and source",
+      "description": "Five or more failed authentications for the same account from the same source address within five minutes.",
+      "kind": "threshold",
+      "severity": "high",
+      "group_by": [
+        "user",
+        "src_ip"
+      ],
+      "window_seconds": 300,
+      "threshold": 5,
+      "condition": {
+        "all": [
+          {
+            "field": "event_type",
+            "op": "eq",
+            "value": "login_failure"
+          }
+        ]
+      },
+      "mitre": [
+        "T1110"
+      ],
+      "tags": [
+        "authentication",
+        "brute-force"
+      ],
+      "references": [
+        "https://attack.mitre.org/techniques/T1110/"
+      ]
+    },
+    {
+      "id": "AUTH-002",
+      "name": "Privileged login from an external address",
+      "description": "A privileged account authenticated successfully from an address outside the internal network.",
+      "kind": "match",
+      "severity": "high",
+      "condition": {
+        "all": [
+          {
+            "field": "event_type",
+            "op": "eq",
+            "value": "login_success"
+          },
+          {
+            "field": "privileged",
+            "op": "eq",
+            "value": true
+          },
+          {
+            "field": "src_internal",
+            "op": "eq",
+            "value": false
+          }
+        ]
+      },
+      "mitre": [
+        "T1078"
+      ],
+      "tags": [
+        "authentication",
+        "privileged-access"
+      ],
+      "references": [
+        "https://attack.mitre.org/techniques/T1078/"
+      ]
+    },
+    {
+      "id": "AUTH-003",
+      "name": "Failed logins followed by a successful login",
+      "description": "Three failed authentications for an account followed by a success within ten minutes, consistent with password guessing that succeeded.",
+      "kind": "sequence",
+      "severity": "critical",
+      "group_by": [
+        "user"
+      ],
+      "window_seconds": 600,
+      "steps": [
+        {
+          "name": "failed logins",
+          "min_count": 3,
+          "condition": {
+            "field": "event_type",
+            "op": "eq",
+            "value": "login_failure"
+          }
+        },
+        {
+          "name": "successful login",
+          "condition": {
+            "field": "event_type",
+            "op": "eq",
+            "value": "login_success"
+          }
+        }
+      ],
+      "mitre": [
+        "T1110",
+        "T1078"
+      ],
+      "tags": [
+        "authentication",
+        "brute-force"
+      ],
+      "references": [
+        "https://attack.mitre.org/techniques/T1110/"
+      ]
+    },
+    {
+      "id": "AUTH-004",
+      "name": "MFA failure for a privileged account",
+      "description": "A privileged account failed multi-factor authentication from an external address.",
+      "kind": "match",
+      "severity": "medium",
+      "condition": {
+        "all": [
+          {
+            "field": "event_type",
+            "op": "eq",
+            "value": "mfa_failure"
+          },
+          {
+            "field": "src_internal",
+            "op": "eq",
+            "value": false
+          }
+        ]
+      },
+      "mitre": [
+        "T1621"
+      ],
+      "tags": [
+        "authentication",
+        "mfa"
+      ]
+    },
+    {
+      "id": "FW-001",
+      "name": "Inbound deny to a sensitive service port",
+      "description": "The edge firewall denied external traffic to remote-administration or database ports from one source.",
+      "kind": "match",
+      "severity": "medium",
+      "condition": {
+        "all": [
+          {
+            "field": "event_type",
+            "op": "eq",
+            "value": "network_deny"
+          },
+          {
+            "field": "dst_port",
+            "op": "in",
+            "value": [
+              22,
+              23,
+              135,
+              139,
+              445,
+              1433,
+              3306,
+              3389,
+              5432,
+              5985,
+              5986
+            ]
+          },
+          {
+            "field": "src_internal",
+            "op": "eq",
+            "value": false
+          }
+        ]
+      },
+      "mitre": [
+        "T1133"
+      ],
+      "tags": [
+        "network",
+        "perimeter"
+      ],
+      "references": [
+        "https://attack.mitre.org/techniques/T1133/"
+      ],
+      "group_by": [
+        "src_ip"
+      ],
+      "window_seconds": 300
+    },
+    {
+      "id": "FW-002",
+      "name": "Sustained inbound denies from one source",
+      "description": "Fifteen or more denied inbound connections from the same source within five minutes, consistent with scanning.",
+      "kind": "threshold",
+      "severity": "medium",
+      "group_by": [
+        "src_ip"
+      ],
+      "window_seconds": 300,
+      "threshold": 15,
+      "condition": {
+        "all": [
+          {
+            "field": "event_type",
+            "op": "eq",
+            "value": "network_deny"
+          }
+        ]
+      },
+      "mitre": [
+        "T1046"
+      ],
+      "tags": [
+        "network",
+        "scanning"
+      ],
+      "references": [
+        "https://attack.mitre.org/techniques/T1046/"
+      ]
+    },
+    {
+      "id": "EDR-001",
+      "name": "Credential dumping tool observed",
+      "description": "Endpoint telemetry shows a known credential-dumping utility or a credential-access event.",
+      "kind": "match",
+      "severity": "critical",
+      "condition": {
+        "all": [
+          {
+            "field": "source_type",
+            "op": "eq",
+            "value": "edr"
+          },
+          {
+            "any": [
+              {
+                "field": "event_type",
+                "op": "eq",
+                "value": "credential_access"
+              },
+              {
+                "field": "process_name",
+                "op": "in",
+                "value": [
+                  "mimikatz_sim",
+                  "lsass_dump_sim"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "mitre": [
+        "T1003"
+      ],
+      "tags": [
+        "endpoint",
+        "credential-access"
+      ],
+      "references": [
+        "https://attack.mitre.org/techniques/T1003/"
+      ]
+    },
+    {
+      "id": "EDR-002",
+      "name": "Bulk transfer utility started",
+      "description": "A bulk copy utility associated with data staging or exfiltration was started on an endpoint.",
+      "kind": "match",
+      "severity": "high",
+      "condition": {
+        "all": [
+          {
+            "field": "source_type",
+            "op": "eq",
+            "value": "edr"
+          },
+          {
+            "field": "event_type",
+            "op": "eq",
+            "value": "process_start"
+          },
+          {
+            "field": "process_name",
+            "op": "eq",
+            "value": "rclone_sim"
+          }
+        ]
+      },
+      "mitre": [
+        "T1567"
+      ],
+      "tags": [
+        "endpoint",
+        "exfiltration"
+      ],
+      "references": [
+        "https://attack.mitre.org/techniques/T1567/"
+      ]
+    },
+    {
+      "id": "EDR-003",
+      "name": "Remote service execution utility",
+      "description": "A remote service execution utility was started on an endpoint, consistent with lateral movement.",
+      "kind": "match",
+      "severity": "high",
+      "condition": {
+        "all": [
+          {
+            "field": "source_type",
+            "op": "eq",
+            "value": "edr"
+          },
+          {
+            "field": "event_type",
+            "op": "eq",
+            "value": "process_start"
+          },
+          {
+            "field": "process_name",
+            "op": "eq",
+            "value": "psexec_sim"
+          }
+        ]
+      },
+      "mitre": [
+        "T1021",
+        "T1543.002"
+      ],
+      "tags": [
+        "endpoint",
+        "lateral-movement"
+      ],
+      "references": [
+        "https://attack.mitre.org/techniques/T1021/"
+      ]
+    },
+    {
+      "id": "CLOUD-001",
+      "name": "Cloud IAM privilege escalation",
+      "description": "An identity or role policy change granted elevated permissions in the cloud control plane.",
+      "kind": "match",
+      "severity": "high",
+      "condition": {
+        "field": "event_type",
+        "op": "eq",
+        "value": "privilege_escalation"
+      },
+      "mitre": [
+        "T1098"
+      ],
+      "tags": [
+        "cloud",
+        "iam"
+      ],
+      "references": [
+        "https://attack.mitre.org/techniques/T1098/"
+      ]
+    },
+    {
+      "id": "CLOUD-002",
+      "name": "Cloud audit logging tampering",
+      "description": "Audit logging was stopped or deleted in the cloud control plane.",
+      "kind": "match",
+      "severity": "critical",
+      "condition": {
+        "field": "event_type",
+        "op": "eq",
+        "value": "defense_evasion"
+      },
+      "mitre": [
+        "T1562.008"
+      ],
+      "tags": [
+        "cloud",
+        "defense-evasion"
+      ],
+      "references": [
+        "https://attack.mitre.org/techniques/T1562/008/"
+      ]
+    },
+    {
+      "id": "CLOUD-003",
+      "name": "Secret access from an external address",
+      "description": "A cloud secret was read by a principal calling from outside the internal network.",
+      "kind": "match",
+      "severity": "high",
+      "condition": {
+        "all": [
+          {
+            "field": "event_type",
+            "op": "eq",
+            "value": "credential_access"
+          },
+          {
+            "field": "src_internal",
+            "op": "eq",
+            "value": false
+          }
+        ]
+      },
+      "mitre": [
+        "T1552"
+      ],
+      "tags": [
+        "cloud",
+        "credential-access"
+      ],
+      "references": [
+        "https://attack.mitre.org/techniques/T1552/"
+      ]
+    },
+    {
+      "id": "DATA-001",
+      "name": "Large outbound transfer from an internal host",
+      "description": "An internal host sent more than 50 MB to a destination in a single connection.",
+      "kind": "match",
+      "severity": "high",
+      "condition": {
+        "all": [
+          {
+            "field": "bytes_out",
+            "op": "gte",
+            "value": 50000000
+          },
+          {
+            "field": "src_internal",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      },
+      "mitre": [
+        "T1041"
+      ],
+      "tags": [
+        "network",
+        "exfiltration"
+      ],
+      "references": [
+        "https://attack.mitre.org/techniques/T1041/"
+      ]
+    },
+    {
+      "id": "IDS-001",
+      "name": "High-severity network intrusion alert",
+      "description": "The network sensor raised an alert classified high or critical.",
+      "kind": "match",
+      "severity": "high",
+      "condition": {
+        "all": [
+          {
+            "field": "event_type",
+            "op": "eq",
+            "value": "ids_alert"
+          },
+          {
+            "field": "severity_hint",
+            "op": "in",
+            "value": [
+              "high",
+              "critical"
+            ]
+          }
+        ]
+      },
+      "tags": [
+        "network",
+        "ids"
+      ]
+    },
+    {
+      "id": "GEN-001",
+      "name": "Failure burst for one account",
+      "description": "Ten or more failed operations for the same account within five minutes across any source.",
+      "kind": "threshold",
+      "severity": "medium",
+      "group_by": [
+        "user"
+      ],
+      "window_seconds": 300,
+      "threshold": 10,
+      "condition": {
+        "all": [
+          {
+            "field": "outcome",
+            "op": "eq",
+            "value": "failure"
+          }
+        ]
+      },
+      "tags": [
+        "correlation"
+      ]
+    }
+  ]
+}
