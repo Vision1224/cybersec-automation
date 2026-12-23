@@ -34,13 +34,14 @@ project demonstrates the boring, essential engineering underneath a SOC pipeline
 |---|---|
 | Network access | none (no sockets, no HTTP clients, no scanners) |
 | Credentials | none required or read |
-| Input | synthetic events only (`"synthetic": true`), enforced by default in `run` |
+| Input | synthetic events only (`"synthetic": true`), required on every CLI path |
 | Offensive capability | none (no exploitation, no payloads, no scanning) |
 | Runtime | Python 3.9+, standard library only |
 
-`run` refuses non-synthetic input unless `--allow-non-synthetic` is passed explicitly.
-Library-level stages can process other JSON, but the documented and tested workflow is
-synthetic-only. See [docs/safety.md](docs/safety.md).
+`normalize`, `dedupe`, `classify`, `detect` and `run` all reject records without
+`synthetic: true`; there is no opt-out flag, and the marker is a workflow scope guard, not
+proof of provenance. The library API remains available for tests and controlled evaluation.
+See [docs/safety.md](docs/safety.md).
 
 ## Quick start
 
@@ -235,9 +236,15 @@ assignments (including JSON key/value pairs), database URLs with credentials, cr
 (Luhn-validated), SSNs, emails and phone numbers. IP redaction is opt-in
 (`--redact-ips`).
 
-Redaction is **idempotent** and preserves detection fields (`user`, `src_ip`,
-`event_type`, `event_id`, process names). Use `--mode hash --salt "$SECRET"` for
-pseudonymization; without a salt the digest is reproducible across runs.
+Redaction is **idempotent** and cannot be disabled. Detection fields (`user`, `src_ip`,
+`event_type`, `event_id`, process names) keep their identity so dedupe, threshold and
+correlation rules still work, but **credential patterns are removed from every field**,
+including those. Narrative fields (`message`, `attributes`, command lines) receive full
+PII redaction. Only placeholders produced by this redactor (`<REDACTED:…>`, `<HASH:…>`) are
+treated as already redacted; arbitrary `<...>` values are still scanned.
+
+Use `--mode hash --salt "$SECRET"` for pseudonymization; without a salt the digest is
+reproducible across runs.
 
 ## Reporting
 
@@ -256,7 +263,7 @@ cybersec report -i out/report.json -o out/report.html --format html
 
 ```bash
 pip install -e ".[dev]"
-pytest -q          # 236 tests: unit, integration and CLI
+pytest -q          # 247 tests: unit, integration and CLI
 ruff check .
 ```
 
@@ -292,6 +299,8 @@ tests/            pytest suite
 ## Reproducibility
 
 - Deterministic generator (`--seed`) and deterministic rule evaluation.
+- CI pins every action to an immutable commit SHA and bounds each job with a timeout and
+  concurrency cancellation.
 - No runtime dependencies; the wheel bundles the default rules
   (`cybersec_automation/data/rules/default_rules.json`).
 - Clean checkout check:

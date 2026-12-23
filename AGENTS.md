@@ -41,7 +41,12 @@ Always run `pytest` and `ruff check .` before committing.
   hide brute-force patterns.
 - `SecurityEvent.to_dict` must keep `synthetic: false` and `src_internal: false`; the
   `False`-omission special case excludes those keys on purpose.
-- Redaction must stay idempotent and must preserve `user`, `src_ip`, `event_type` and
-  `event_id`. Add both a positive and an idempotency test for new patterns.
+- Redaction must stay idempotent and cannot be disabled. Identity/detection fields keep
+  their values for correlation, but credential patterns are removed from every field.
+  Only exact `<REDACTED:name>` / `<HASH:name:digest>` placeholders are skipped; arbitrary
+  `<...>` values must still be scanned. Add a positive, a field-scope and an idempotency
+  test for new patterns.
+- Every CLI ingestion path requires `synthetic: true`; do not reintroduce
+  `--allow-non-synthetic` or `--no-redact` opt-outs.
 - `config/rules.json` mirrors the bundled rules; a test compares them, so update both.
 - Reports are rendered from the report dict only; escape all dynamic text in HTML/Markdown.

@@ -18,7 +18,7 @@ import os
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from cybersec_automation.models import SecurityEvent
 
@@ -77,6 +77,31 @@ DEFAULT_PATTERNS = (
 )
 
 IP_PATTERNS = ("ipv4", "ipv6")
+
+# Credential patterns that must be removed from every field, including the
+# identity/detection fields normally preserved for correlation.
+SECRET_PATTERNS = (
+    "private_key",
+    "aws_secret_key",
+    "aws_access_key",
+    "github_token",
+    "slack_token",
+    "jwt",
+    "bearer_token",
+    "password_assignment",
+    "db_url",
+    "credit_card",
+    "ssn",
+)
+
+# Only placeholders produced by this module count as already redacted. An
+# arbitrary "<...>" value is data and must still be scanned.
+PLACEHOLDER_RE = re.compile(r"<(?:REDACTED:[a-z0-9_]+|HASH:[a-z0-9_]+:[0-9a-f]{12})>")
+
+
+def is_placeholder(value: str) -> bool:
+    """Return True only for placeholders emitted by this redactor."""
+    return bool(PLACEHOLDER_RE.fullmatch(value.strip()))
 
 # Dictionary keys whose whole value is treated as a secret regardless of format.
 SENSITIVE_KEYS = frozenset(
@@ -222,7 +247,6 @@ def available_patterns() -> Tuple[str, ...]:
 
 @dataclass
 class RedactionPolicy:
-    enabled: bool = True
     mode: str = "mask"
     salt: str = ""
     redact_ips: bool = False
@@ -256,7 +280,6 @@ class RedactionPolicy:
         if not isinstance(data, dict):
             raise ValueError("redaction policy must be a JSON object")
         return cls(
-            enabled=bool(data.get("enabled", True)),
             mode=str(data.get("mode", "mask")),
             salt=str(data.get("salt", "")),
             redact_ips=bool(data.get("redact_ips", False)),
@@ -288,6 +311,7 @@ class Redactor:
         elif not self.policy.salt:
             self.policy.salt = os.environ.get(DEFAULT_SALT_ENV, "")
         self.patterns = self.policy.active_patterns()
+        self.secret_patterns = [p for p in self.patterns if p.name in SECRET_PATTERNS]
         self.counts: Counter = Counter()
 
     @classmethod
@@ -312,7 +336,7 @@ class Redactor:
             secret = groupdict["secret"]
             if len(secret) >= 2 and secret[0] in "\"'" and secret[-1] == secret[0]:
                 quote, secret = secret[0], secret[1:-1]
-            if secret.startswith("<") and secret.endswith(">"):
+            if is_placeholder(secret):
                 return match.group(0)
         else:
             secret = match.group(0)
@@ -326,12 +350,12 @@ class Redactor:
             return whole[: relative[0]] + placeholder + whole[relative[1] :]
         return placeholder
 
-    def redact_text(self, text: str) -> Tuple[str, Dict[str, int]]:
-        if not self.policy.enabled or not text:
+    def _apply(self, text: str, patterns: Sequence[Pattern]) -> Tuple[str, Dict[str, int]]:
+        if not text:
             return text, {}
         counts: Counter = Counter()
         result = text
-        for pattern in self.patterns:
+        for pattern in patterns:
             def _sub(match: "re.Match[str]", pattern: Pattern = pattern) -> str:
                 replaced = self._replace(pattern, match)
                 if replaced != match.group(0):
@@ -341,10 +365,21 @@ class Redactor:
             result = pattern.regex.sub(_sub, result)
         return result, dict(counts)
 
-    def redact_value(self, value: Any, counts: Optional[Counter] = None) -> Any:
+    def redact_text(self, text: str) -> Tuple[str, Dict[str, int]]:
+        return self._apply(text, self.patterns)
+
+    def redact_text_secrets(self, text: str) -> Tuple[str, Dict[str, int]]:
+        """Remove credentials only, leaving emails/phones/IPs intact."""
+        return self._apply(text, self.secret_patterns)
+
+    def redact_value(
+        self, value: Any, counts: Optional[Counter] = None, secret_only: bool = False
+    ) -> Any:
         counts = counts if counts is not None else Counter()
         if isinstance(value, str):
-            redacted, found = self.redact_text(value)
+            redacted, found = (
+                self.redact_text_secrets(value) if secret_only else self.redact_text(value)
+            )
             counts.update(found)
             return redacted
         if isinstance(value, dict):
@@ -355,26 +390,26 @@ class Redactor:
                     and key.strip().lower() in SENSITIVE_KEYS
                     and isinstance(item, str)
                     and item
-                    and not (item.startswith("<") and item.endswith(">"))
+                    and not is_placeholder(item)
                 ):
                     counts["secret_field"] += 1
                     redacted[key] = self._placeholder("secret_field", item)
                 else:
-                    redacted[key] = self.redact_value(item, counts)
+                    redacted[key] = self.redact_value(item, counts, secret_only=secret_only)
             return redacted
         if isinstance(value, (list, tuple)):
-            return [self.redact_value(item, counts) for item in value]
+            return [self.redact_value(item, counts, secret_only=secret_only) for item in value]
         return value
 
     def redact_event(self, event: SecurityEvent) -> Tuple[SecurityEvent, Dict[str, int]]:
-        if not self.policy.enabled:
-            return event, {}
         payload = event.to_dict()
         counts: Counter = Counter()
         skip = set(self.policy.skip_fields)
         redacted: Dict[str, Any] = {}
         for key, value in payload.items():
-            redacted[key] = value if key in skip else self.redact_value(value, counts)
+            # Detection fields keep identities for correlation, but credentials
+            # embedded in them are still removed.
+            redacted[key] = self.redact_value(value, counts, secret_only=key in skip)
         self.counts.update(counts)
         return SecurityEvent.from_dict(redacted), dict(counts)
 

@@ -26,7 +26,6 @@ class PipelineConfig:
     redaction_policy: RedactionPolicy = field(default_factory=RedactionPolicy.default)
     source: Optional[str] = None
     keep_raw: bool = False
-    require_synthetic: bool = True
     min_severity: Optional[str] = None
     max_evidence: int = 5
 
@@ -68,7 +67,8 @@ def run_pipeline(
     options = NormalizeOptions(
         source=config.source,
         keep_raw=config.keep_raw,
-        require_synthetic=config.require_synthetic,
+        require_synthetic=True,
+        default_synthetic=False,
         redactor=redactor,
         strict=True,
     )
@@ -88,7 +88,7 @@ def run_pipeline(
     incidents = build_incidents(findings, config.correlation_config)
 
     redaction = {
-        "enabled": config.redaction_policy.enabled,
+        "enabled": True,
         "mode": config.redaction_policy.mode,
         "redact_ips": config.redaction_policy.redact_ips,
         "salt_configured": bool(config.redaction_policy.salt),

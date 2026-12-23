@@ -69,8 +69,6 @@ def _redaction_policy(args: argparse.Namespace) -> RedactionPolicy:
         policy = RedactionPolicy.from_file(args.redaction_config)
     else:
         policy = RedactionPolicy.default()
-    if getattr(args, "no_redact", False):
-        policy.enabled = False
     if getattr(args, "mode", None):
         policy.mode = args.mode
     if getattr(args, "salt", None):
@@ -79,6 +77,15 @@ def _redaction_policy(args: argparse.Namespace) -> RedactionPolicy:
         policy.redact_ips = True
         policy.__post_init__()
     return policy
+
+
+def _require_synthetic(events: Sequence[SecurityEvent], label: str) -> None:
+    for index, event in enumerate(events):
+        if not event.synthetic:
+            raise CliError(
+                f"{label}: event {index} is not marked synthetic; "
+                "this toolkit processes synthetic events only"
+            )
 
 
 def _load_rules(path: Optional[str]) -> RuleSet:
@@ -128,7 +135,8 @@ def cmd_normalize(args: argparse.Namespace) -> int:
     options = NormalizeOptions(
         source=None if args.source == "auto" else args.source,
         keep_raw=args.keep_raw,
-        require_synthetic=args.require_synthetic,
+        require_synthetic=True,
+        default_synthetic=False,
         redactor=redactor,
         strict=True,
     )
@@ -152,6 +160,7 @@ def cmd_normalize(args: argparse.Namespace) -> int:
 
 def cmd_dedupe(args: argparse.Namespace) -> int:
     events = _load_canonical_events(args.input)
+    _require_synthetic(events, args.input)
     result = deduplicate(events, _dedupe_config(args))
     _write_event_list(args.out, result.unique_events, args.format)
     if args.stats_out:
@@ -168,6 +177,7 @@ def cmd_dedupe(args: argparse.Namespace) -> int:
 
 def cmd_classify(args: argparse.Namespace) -> int:
     events = _load_canonical_events(args.input)
+    _require_synthetic(events, args.input)
     profile = _load_profile(args.profile)
     classified = apply_severity(events, profile)
     _write_event_list(args.out, classified, args.format)
@@ -186,6 +196,7 @@ def cmd_classify(args: argparse.Namespace) -> int:
 
 def cmd_detect(args: argparse.Namespace) -> int:
     events = _load_canonical_events(args.input)
+    _require_synthetic(events, args.input)
     rules = _load_rules(args.rules)
     result = detect(
         events,
@@ -267,7 +278,6 @@ def cmd_run(args: argparse.Namespace) -> int:
         redaction_policy=_redaction_policy(args),
         source=None if args.source == "auto" else args.source,
         keep_raw=args.keep_raw,
-        require_synthetic=not args.allow_non_synthetic,
         min_severity=args.min_severity,
         max_evidence=args.max_evidence,
     )
@@ -406,9 +416,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--source", choices=("auto",) + adapter_names(), default="auto", help="force a source adapter"
     )
     normalize.add_argument("--keep-raw", action="store_true", help="retain the original record")
-    normalize.add_argument(
-        "--require-synthetic", action="store_true", help="reject records without synthetic=true"
-    )
     _add_redaction_options(normalize)
     normalize.add_argument("--quiet", action="store_true")
     normalize.set_defaults(func=cmd_normalize)
@@ -462,11 +469,6 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--max-evidence", type=int, default=5)
     run.add_argument("--fail-on", choices=("none", "low", "medium", "high", "critical"), default="none")
     run.add_argument("--keep-raw", action="store_true")
-    run.add_argument(
-        "--allow-non-synthetic",
-        action="store_true",
-        help="process events without synthetic=true (not recommended)",
-    )
     _add_redaction_options(run)
     run.add_argument("--quiet", action="store_true")
     run.set_defaults(func=cmd_run)
@@ -496,7 +498,6 @@ def _add_redaction_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--mode", choices=("mask", "hash", "partial"), default=None)
     parser.add_argument("--salt", default=None, help="salt for hash-mode redaction")
     parser.add_argument("--redact-ips", action="store_true", help="also redact IP addresses")
-    parser.add_argument("--no-redact", action="store_true", help="disable redaction")
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

@@ -19,8 +19,8 @@ normalizer at data you are not authorized to process.
   `198.51.100.0/24`, `203.0.113.0/24`), RFC 1918 private space and reserved
   `example.com` domains.
 - Every generated record carries `"synthetic": true`.
-- `cybersec run` rejects records without that marker unless `--allow-non-synthetic` is
-  given. The flag exists for controlled evaluation, not for routine use.
+- `normalize`, `dedupe`, `classify`, `detect` and `run` all reject records without the
+  marker. There is no opt-out flag. The marker is a scope guard, not proof of provenance.
 - Committed example events are synthetic; committed sample reports derive from them.
 
 ## Redaction
@@ -32,7 +32,10 @@ Redaction is applied during normalization, before artifacts are written.
   password/API-key assignments (text and JSON key/value), database URLs with credentials,
   Luhn-valid card numbers, SSNs, emails and phone numbers.
 - Identity and detection fields (`user`, `src_ip`, `event_type`, `event_id`, process
-  names) are preserved on purpose so findings remain actionable.
+  names) are preserved on purpose so findings remain actionable, but credential patterns
+  are removed from every field, including those.
+- Redaction cannot be disabled through the CLI or a policy file; only exact placeholders
+  produced by the redactor are treated as already redacted.
 - IP redaction is opt-in because addresses are core detection evidence.
 - Redaction is best-effort pattern matching, not a compliance control. It can miss
   domain-specific secrets. Review `report.redaction.counts` and sample artifacts before

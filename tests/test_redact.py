@@ -152,11 +152,53 @@ def test_event_redaction_preserves_detection_fields():
     assert counts["password_assignment"] >= 1
 
 
-def test_disabled_policy_returns_input_unchanged():
-    redactor = Redactor(RedactionPolicy(enabled=False))
-    text = "alice@example.com password=Hunter2!"
-    assert redactor.redact_text(text) == (text, {})
-    assert redactor.redact_value({"a": text}) == {"a": text}
+def test_redaction_removes_secrets_from_detection_fields():
+    event = SecurityEvent(
+        timestamp=parse_timestamp("2026-12-20T10:00:00Z"),
+        source="auth",
+        source_type="auth",
+        event_type="login_failure",
+        event_id="evt-AKIAIOSFODNN7EXAMPLE",
+        user="alice password=Hunter2!",
+        host="ws-1 token=ghp_" + "a" * 30,
+        src_ip="203.0.113.44",
+        message="contact alice@example.com",
+    )
+    redacted, counts = Redactor().redact_event(event)
+    assert "Hunter2!" not in redacted.user
+    assert redacted.user.startswith("alice")
+    assert "ghp_" not in (redacted.host or "")
+    assert "AKIAIOSFODNN7EXAMPLE" not in (redacted.event_id or "")
+    assert redacted.src_ip == "203.0.113.44"
+    assert "alice@example.com" not in redacted.message
+    assert counts["password_assignment"] >= 1
+    assert counts["github_token"] >= 1
+    assert counts["aws_access_key"] >= 1
+
+
+def test_only_recognized_placeholders_are_preserved():
+    redactor = Redactor()
+    for value in ("<REDACTED:email>", "<HASH:email:0123456789ab>"):
+        assert redactor.redact_value({"note": value}) == {"note": value}
+        assert redactor.redact_text(f"note {value}")[0] == f"note {value}"
+    text = "password=<REDACTED:password_assignment>"
+    assert redactor.redact_text(text)[0] == text
+
+
+def test_arbitrary_angle_bracket_values_are_still_redacted():
+    redactor = Redactor()
+    text, counts = redactor.redact_text("password=<Hunter2>")
+    assert "Hunter2" not in text
+    assert counts["password_assignment"] == 1
+    value = redactor.redact_value({"password": "<Hunter2>"})
+    assert value["password"] == "<REDACTED:secret_field>"
+
+
+def test_policy_cannot_disable_redaction():
+    policy = RedactionPolicy.from_dict({"mode": "mask", "enabled": False})
+    assert not hasattr(policy, "enabled")
+    redacted, _ = Redactor(policy).redact_text("alice@example.com")
+    assert "alice@example.com" not in redacted
 
 
 def test_policy_validation():

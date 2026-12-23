@@ -5,6 +5,8 @@ import os
 import subprocess
 import sys
 
+import pytest
+
 from conftest import REPO_ROOT
 
 
@@ -147,7 +149,7 @@ def test_run_fail_on_threshold_controls_exit_code(tmp_path):
     assert below.returncode == 2
 
 
-def test_run_rejects_non_synthetic_input_unless_allowed(tmp_path):
+def test_run_rejects_non_synthetic_input(tmp_path):
     dataset = tmp_path / "real.jsonl"
     dataset.write_text(
         json.dumps(
@@ -163,12 +165,51 @@ def test_run_rejects_non_synthetic_input_unless_allowed(tmp_path):
     rejected = run_cli("run", "-i", str(dataset), "-o", str(tmp_path / "x"))
     assert rejected.returncode == 1
     assert "synthetic" in rejected.stderr
-    allowed = run_cli(
+    assert not (tmp_path / "x" / "run-summary.json").exists()
+
+
+def test_allow_non_synthetic_flag_is_gone(tmp_path):
+    dataset = tmp_path / "real.jsonl"
+    dataset.write_text(
+        json.dumps({"timestamp": "2026-12-20T10:00:00Z", "synthetic": False}) + "\n",
+        encoding="utf-8",
+    )
+    result = run_cli(
         "run", "-i", str(dataset), "-o", str(tmp_path / "y"), "--allow-non-synthetic"
     )
-    assert allowed.returncode == 0
-    summary = json.loads((tmp_path / "y" / "run-summary.json").read_text())
-    assert summary["normalization"]["non_synthetic"] == 1
+    assert result.returncode == 2
+    assert "unrecognized arguments" in result.stderr
+
+
+def test_normalize_rejects_missing_or_false_marker(tmp_path):
+    for name, record in (
+        ("false", {"timestamp": "2026-12-20T10:00:00Z", "synthetic": False}),
+        ("missing", {"timestamp": "2026-12-20T10:00:00Z"}),
+    ):
+        path = tmp_path / f"{name}.jsonl"
+        path.write_text(json.dumps(record) + "\n", encoding="utf-8")
+        result = run_cli("normalize", "-i", str(path), "-o", str(tmp_path / f"{name}-out.jsonl"))
+        assert result.returncode == 1
+        assert "synthetic" in result.stderr
+
+
+def _canonical_event(synthetic: bool):
+    return {
+        "event_id": "evt-1",
+        "timestamp": "2026-12-20T10:00:00Z",
+        "source_type": "auth",
+        "event_type": "login_failure",
+        "synthetic": synthetic,
+    }
+
+
+@pytest.mark.parametrize("command", ["dedupe", "classify", "detect"])
+def test_canonical_commands_reject_non_synthetic_events(tmp_path, command):
+    path = tmp_path / "canonical.jsonl"
+    path.write_text(json.dumps(_canonical_event(False)) + "\n", encoding="utf-8")
+    result = run_cli(command, "-i", str(path), "-o", str(tmp_path / "out.jsonl"))
+    assert result.returncode == 1
+    assert "synthetic" in result.stderr
 
 
 def test_normalize_stdin_and_stdout_round_trip():
@@ -211,7 +252,20 @@ def test_report_rerender(tmp_path):
     assert "Security Incident Summary" in rendered.read_text()
 
 
-def test_redaction_can_be_disabled(tmp_path):
+def test_no_redact_flag_is_gone(tmp_path):
+    result = run_cli(
+        "run",
+        "-i",
+        str(REPO_ROOT / "examples" / "events" / "cloud_audit.jsonl"),
+        "-o",
+        str(tmp_path / "out"),
+        "--no-redact",
+    )
+    assert result.returncode == 2
+    assert "unrecognized arguments" in result.stderr
+
+
+def test_redaction_is_always_applied(tmp_path):
     out_dir = tmp_path / "out"
     result = run_cli(
         "run",
@@ -219,14 +273,14 @@ def test_redaction_can_be_disabled(tmp_path):
         str(REPO_ROOT / "examples" / "events" / "cloud_audit.jsonl"),
         "-o",
         str(out_dir),
-        "--no-redact",
         "--quiet",
     )
     assert result.returncode == 0, result.stderr
     events = (out_dir / "events.normalized.jsonl").read_text()
-    assert "AKIAIOSFODNN7EXAMPLE" in events
+    assert "AKIAIOSFODNN7EXAMPLE" not in events
     summary = json.loads((out_dir / "run-summary.json").read_text())
-    assert summary["redaction"]["enabled"] is False
+    assert summary["redaction"]["enabled"] is True
+    assert summary["redaction"]["total"] > 0
 
 
 def test_invalid_dedupe_config_returns_error(tmp_path):

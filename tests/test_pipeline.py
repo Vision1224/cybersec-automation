@@ -34,7 +34,7 @@ def test_pipeline_end_to_end_on_example_dataset():
     assert result.stats["normalization"]["normalized"] == len(records)
 
 
-def test_pipeline_requires_synthetic_events_by_default():
+def test_pipeline_rejects_non_synthetic_events():
     records = [
         {
             "timestamp": "2026-12-20T10:00:00Z",
@@ -45,11 +45,12 @@ def test_pipeline_requires_synthetic_events_by_default():
     ]
     with pytest.raises(NormalizationError, match="synthetic"):
         run_pipeline(records, config(), input_label="real.jsonl")
-    result = run_pipeline(
-        records, config(require_synthetic=False), input_label="real.jsonl"
-    )
-    assert result.report["dataset"]["non_synthetic_events"] == 1
-    assert result.report["dataset"]["synthetic"] is False
+
+
+def test_pipeline_rejects_missing_synthetic_marker():
+    records = [{"timestamp": "2026-12-20T10:00:00Z", "message": "no marker"}]
+    with pytest.raises(NormalizationError, match="synthetic"):
+        run_pipeline(records, config(), input_label="unmarked.jsonl")
 
 
 def test_pipeline_min_severity_filters_findings():
@@ -70,6 +71,29 @@ def test_pipeline_redacts_secrets_in_artifacts():
         assert secret not in serialized
     assert result.report["redaction"]["counts"]
     assert result.report["redaction"]["enabled"] is True
+
+
+def test_pipeline_redacts_secrets_in_detection_fields():
+    records = [
+        {
+            "synthetic": True,
+            "timestamp": "2026-12-20T10:00:00Z",
+            "user": "alice password=Hunter2!",
+            "host": "ws-1 token=ghp_" + "a" * 30,
+            "event_id": "evt-AKIAIOSFODNN7EXAMPLE",
+            "message": "contact alice@example.com",
+        }
+    ]
+    result = run_pipeline(records, config(), input_label="field-scope.jsonl")
+    event = result.events[0]
+    assert "Hunter2!" not in event.user
+    assert event.user.startswith("alice")
+    assert "ghp_" not in (event.host or "")
+    assert "AKIAIOSFODNN7EXAMPLE" not in (event.event_id or "")
+    assert "alice@example.com" not in (event.message or "")
+    serialized = json.dumps(event.to_dict())
+    for secret in ("Hunter2!", "ghp_", "AKIAIOSFODNN7EXAMPLE"):
+        assert secret not in serialized
 
 
 def test_pipeline_keep_raw_and_custom_rules():
@@ -96,17 +120,18 @@ def test_pipeline_keep_raw_and_custom_rules():
     assert result.findings[0].count == 5  # duplicate failures collapse into one weighted finding
 
 
-def test_pipeline_with_redaction_disabled():
+def test_pipeline_ignores_redaction_disable_request():
     from cybersec_automation.redact import RedactionPolicy
 
     records = load_records(str(FIXTURES / "cloud_audit.jsonl"))
+    policy = RedactionPolicy.from_dict({"mode": "mask", "enabled": False})
     result = run_pipeline(
-        records,
-        config(redaction_policy=RedactionPolicy(enabled=False)),
-        input_label="cloud.jsonl",
+        records, config(redaction_policy=policy), input_label="cloud.jsonl"
     )
-    assert result.report["redaction"]["enabled"] is False
-    assert result.report["redaction"]["total"] == 0
+    assert result.report["redaction"]["enabled"] is True
+    assert result.report["redaction"]["total"] > 0
+    serialized = json.dumps([event.to_dict() for event in result.events])
+    assert "AKIAIOSFODNN7EXAMPLE" not in serialized
 
 
 def test_pipeline_is_deterministic():
