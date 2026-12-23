@@ -1,0 +1,5 @@
+{"synthetic":true,"time":"2026-12-20T10:05:00Z","src_ip":"198.51.100.23","dst_ip":"10.10.0.20","dport":445,"proto":"tcp","verdict":"deny","bytes":0,"rule":"edge-deny-inbound","device":"fw-edge-01.example.com","severity":"medium"}
+{"synthetic":true,"time":"2026-12-20T10:05:04Z","src_ip":"198.51.100.23","dst_ip":"10.10.0.20","dport":3389,"proto":"tcp","verdict":"deny","bytes":0,"rule":"edge-deny-inbound","device":"fw-edge-01.example.com","severity":"medium"}
+{"synthetic":true,"time":"2026-12-20T10:05:08Z","src_ip":"198.51.100.23","dst_ip":"10.10.0.20","dport":22,"proto":"tcp","verdict":"deny","bytes":0,"rule":"edge-deny-inbound","device":"fw-edge-01.example.com","severity":"medium"}
+{"synthetic":true,"time":"2026-12-20T10:05:12Z","src_ip":"198.51.100.23","dst_ip":"10.10.0.20","dport":3306,"proto":"tcp","verdict":"deny","bytes":0,"rule":"edge-deny-inbound","device":"fw-edge-01.example.com","severity":"medium"}
+{"synthetic":true,"time":"2026-12-20T10:05:30Z","src_ip":"10.10.5.44","dst_ip":"203.0.113.10","dport":443,"proto":"tcp","verdict":"allow","bytes":84213,"rule":"edge-allow-outbound","device":"fw-edge-01.example.com","severity":"low"}
