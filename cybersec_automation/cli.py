@@ -27,13 +27,17 @@ from cybersec_automation.severity import SeverityProfile, apply_severity
 from cybersec_automation.synth import SCENARIOS, generate_events
 from cybersec_automation.util import (
     InputError,
+    display_path,
     load_records,
+    run_timestamp,
     write_json,
     write_jsonl,
     write_text,
 )
 
 DEFAULT_FORMATS = "json,markdown,html"
+MAX_EVENTS = 1_000_000
+REPORT_FORMAT_SUFFIXES = {"json": "json", "markdown": "md", "md": "md", "html": "html"}
 
 
 class CliError(Exception):
@@ -41,8 +45,19 @@ class CliError(Exception):
 
 
 def _load_json(path: str) -> Any:
-    with open(path, "r", encoding="utf-8") as handle:
-        return json.load(handle)
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            return json.load(handle)
+    except OSError as exc:
+        raise CliError(
+            "cannot read {!r}: {}".format(path, exc.strerror or exc)
+        ) from exc
+    except json.JSONDecodeError as exc:
+        raise CliError(
+            "invalid JSON in {!r}: {} at line {} column {}".format(
+                path, exc.msg, exc.lineno, exc.colno
+            )
+        ) from exc
 
 
 def _load_canonical_events(path: str) -> List[SecurityEvent]:
@@ -109,11 +124,44 @@ def _dedupe_config(args: argparse.Namespace) -> DedupeConfig:
     return config
 
 
+def _positive_int(value: Any, name: str, maximum: Optional[int] = None) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError) as exc:
+        raise CliError(f"{name} must be an integer, got {value!r}") from exc
+    if number < 1:
+        raise CliError(f"{name} must be a positive integer, got {number}")
+    if maximum is not None and number > maximum:
+        raise CliError(f"{name} must be at most {maximum}, got {number}")
+    return number
+
+
+def _report_formats(raw: str) -> List[str]:
+    formats: List[str] = []
+    for item in raw.split(","):
+        name = item.strip().lower()
+        if not name or name in formats:
+            continue
+        if name not in REPORT_FORMAT_SUFFIXES:
+            raise CliError(
+                "unsupported report format {!r}; choose from json, markdown, html".format(name)
+            )
+        formats.append(name)
+    if not formats:
+        raise CliError("at least one report format is required (json, markdown, html)")
+    return formats
+
+
 # --------------------------------------------------------------------- commands
 def cmd_generate(args: argparse.Namespace) -> int:
+    count = _positive_int(args.count, "--count", MAX_EVENTS)
+    if not 0.0 <= args.duplicates <= 1.0:
+        raise CliError(
+            f"--duplicates must be between 0.0 and 1.0, got {args.duplicates}"
+        )
     records = generate_events(
         scenario=args.scenario,
-        count=args.count,
+        count=count,
         seed=args.seed,
         duplicate_ratio=args.duplicates,
     )
@@ -199,6 +247,8 @@ def cmd_classify(args: argparse.Namespace) -> int:
 
 
 def cmd_detect(args: argparse.Namespace) -> int:
+    if args.max_evidence < 0:
+        raise CliError(f"--max-evidence must not be negative, got {args.max_evidence}")
     events = _load_canonical_events(args.input)
     _require_synthetic(events, args.input)
     redactor = Redactor(_redaction_policy(args))
@@ -225,8 +275,6 @@ def cmd_detect(args: argparse.Namespace) -> int:
 
 def cmd_report(args: argparse.Namespace) -> int:
     report = _load_json(args.input)
-    if not isinstance(report, dict):
-        raise CliError("report input must be a JSON object produced by 'cybersec run'")
     report = Redactor(_redaction_policy(args)).redact_value(report)
     write_text(args.out, render(report, args.format))
     if not args.quiet:
@@ -274,6 +322,9 @@ def cmd_adapters(_: argparse.Namespace) -> int:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
+    formats = _report_formats(args.formats)
+    if args.max_evidence < 0:
+        raise CliError(f"--max-evidence must not be negative, got {args.max_evidence}")
     records = load_records(args.input)
     rules = _load_rules(args.rules)
     profile = _load_profile(args.profile)
@@ -289,11 +340,24 @@ def cmd_run(args: argparse.Namespace) -> int:
         min_severity=args.min_severity,
         max_evidence=args.max_evidence,
     )
-    result = run_pipeline(records, config, input_label=args.input)
+    result = run_pipeline(
+        records,
+        config,
+        input_label=display_path(args.input),
+        generated_at=run_timestamp(),
+    )
 
     out_dir = args.out_dir
-    os.makedirs(out_dir, exist_ok=True)
-    formats = [item.strip().lower() for item in args.formats.split(",") if item.strip()]
+    try:
+        os.makedirs(out_dir, exist_ok=True)
+    except OSError as exc:
+        raise CliError(
+            "cannot create output directory {!r}: {}".format(
+                out_dir, exc.strerror or exc
+            )
+        ) from exc
+    if not os.path.isdir(out_dir):
+        raise CliError(f"output path {out_dir!r} exists and is not a directory")
     artifacts: Dict[str, str] = {}
     events_path = os.path.join(out_dir, "events.normalized.jsonl")
     write_jsonl(events_path, [event.to_dict() for event in result.events])
@@ -326,9 +390,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     serialized_report = redactor.redact_value(result.report)
     for fmt in formats:
-        suffix = {"json": "json", "markdown": "md", "md": "md", "html": "html"}.get(fmt)
-        if suffix is None:
-            raise CliError(f"unsupported report format {fmt!r}")
+        suffix = REPORT_FORMAT_SUFFIXES[fmt]
         path = os.path.join(out_dir, f"report.{suffix}")
         write_text(path, render(serialized_report, fmt))
         artifacts[f"report_{suffix}"] = path
@@ -340,8 +402,13 @@ def cmd_run(args: argparse.Namespace) -> int:
             {
                 "tool": result.report["tool"],
                 "generated_at": result.report["generated_at"],
-                "input": args.input,
-                "artifacts": {name: _display_path(path) for name, path in artifacts.items()},
+                "input": display_path(args.input),
+                # Artifact paths are relative to the output directory so the
+                # summary stays reproducible and does not disclose the
+                # absolute location of the run.
+                "artifacts": {
+                    name: os.path.basename(path) for name, path in artifacts.items()
+                },
                 **result.stats,
             }
         ),
@@ -361,13 +428,6 @@ def cmd_run(args: argparse.Namespace) -> int:
             )
             exit_code = 2
     return exit_code
-
-
-def _display_path(path: str) -> str:
-    try:
-        return os.path.relpath(path, os.getcwd())
-    except ValueError:  # pragma: no cover - different drive on Windows
-        return path
 
 
 def _print_run_summary(result: Any, artifacts: Dict[str, str]) -> None:
@@ -398,7 +458,7 @@ def _print_run_summary(result: Any, artifacts: Dict[str, str]) -> None:
         print(f"redactions: {redaction['total']} ({detail})")
     print("artifacts:")
     for name in sorted(artifacts):
-        print(f"  {name}: {artifacts[name]}")
+        print(f"  {name}: {display_path(artifacts[name])}")
 
 
 # ----------------------------------------------------------------------- parser
@@ -524,6 +584,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))
+    except BrokenPipeError:  # downstream consumer closed the pipe
+        try:
+            sys.stdout.close()
+        except OSError:
+            pass
+        return 0
     except (CliError, InputError, NormalizationError, RuleError, ValueError, OSError) as exc:
         message, _ = Redactor().redact_text(str(exc))
         print(f"error: {message}", file=sys.stderr)

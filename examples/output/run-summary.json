@@ -1,19 +1,19 @@
 {
   "tool": {
     "name": "cybersec-automation",
-    "version": "0.1.0",
+    "version": "1.0.0rc1",
     "mode": "offline-defensive"
   },
-  "generated_at": "2026-12-23T04:42:55Z",
+  "generated_at": "2026-12-20T09:00:00Z",
   "input": "examples/events/mixed.jsonl",
   "artifacts": {
-    "events": "examples/output/events.normalized.jsonl",
-    "unique_events": "examples/output/events.unique.jsonl",
-    "findings": "examples/output/findings.json",
-    "incidents": "examples/output/incidents.json",
-    "report_json": "examples/output/report.json",
-    "report_md": "examples/output/report.md",
-    "report_html": "examples/output/report.html"
+    "events": "events.normalized.jsonl",
+    "unique_events": "events.unique.jsonl",
+    "findings": "findings.json",
+    "incidents": "incidents.json",
+    "report_json": "report.json",
+    "report_md": "report.md",
+    "report_html": "report.html"
   },
   "normalization": {
     "records": 76,

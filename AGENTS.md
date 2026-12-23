@@ -10,6 +10,7 @@ python3 -m pytest -q                      # full suite
 python3 -m ruff check .                   # lint
 pip install -e ".[dev]"                   # editable install + dev tools
 bash examples/demo.sh                     # end-to-end demo, writes examples/output/
+bash examples/demo.sh --check             # prove examples/output is reproducible
 python3 -m cybersec_automation run -i examples/events/mixed.jsonl -o /tmp/out
 ```
 
@@ -20,9 +21,11 @@ Always run `pytest` and `ruff check .` before committing.
 - `cybersec_automation/` — library and CLI (stdlib only, Python 3.9+)
 - `cybersec_automation/data/rules/default_rules.json` — bundled rules, packaged in the wheel
 - `config/` — example rules, severity profile and redaction policy
+- `schema/report.schema.json` — published JSON Schema for `report.json`
 - `examples/events/` — synthetic datasets; `examples/output/` — committed demo artifacts
-- `tests/` — pytest suite (unit, integration, subprocess CLI)
+- `tests/` — pytest suite (unit, integration, subprocess CLI, release gates)
 - `docs/` — architecture, rule reference, safety notes
+- `CHANGELOG.md` — released and candidate changes; update it with user-visible changes
 
 ## Conventions
 
@@ -50,3 +53,16 @@ Always run `pytest` and `ruff check .` before committing.
   `--allow-non-synthetic` or `--no-redact` opt-outs.
 - `config/rules.json` mirrors the bundled rules; a test compares them, so update both.
 - Reports are rendered from the report dict only; escape all dynamic text in HTML/Markdown.
+- Markdown escaping happens exactly once. `_text`/`_code` return `_Safe` markers; compose
+  fragments with `_concat`/`_join`, never `str.format` of already-escaped parts, or values
+  double-escape (`&amp;lt;`). `_cell` escapes only plain strings.
+- HTML uses a single escaper (`_h`) for text and attribute values. Do not build markup from
+  unescaped values, do not add `<script>`/event handlers, and keep the CSP meta tag.
+  Report data must never appear in `href`/`src`/`style` attributes.
+- `run` validates formats and `--max-evidence` before writing, writes artifacts atomically
+  and records shareable path labels (`display_path`, artifact basenames), never absolute
+  paths. Preserve that when adding artifacts.
+- Timestamps come from `util.run_timestamp()` so `SOURCE_DATE_EPOCH` keeps runs
+  reproducible; `examples/demo.sh` pins the epoch. Refresh `examples/output/` with the demo
+  after any renderer change and keep `demo.sh --check` green.
+- `report.json` must validate against `schema/report.schema.json`; update both together.

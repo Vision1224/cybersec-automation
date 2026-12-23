@@ -1,0 +1,266 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Vision1224/cybersec-automation/schema/report.schema.json",
+  "title": "cybersec-automation incident report",
+  "description": "Machine-readable report produced by 'cybersec run' (schema_version 1.0). The report only ever describes synthetic events and is written offline.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "generated_at",
+    "tool",
+    "dataset",
+    "summary",
+    "incidents",
+    "findings",
+    "timeline",
+    "dedupe",
+    "detection",
+    "normalization",
+    "redaction",
+    "rules"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+$"
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tool": {
+      "type": "object",
+      "required": ["name", "version", "mode"],
+      "properties": {
+        "name": {"const": "cybersec-automation"},
+        "version": {"type": "string"},
+        "mode": {"const": "offline-defensive"}
+      }
+    },
+    "dataset": {
+      "type": "object",
+      "required": [
+        "input",
+        "synthetic",
+        "events_total",
+        "events_unique",
+        "duplicates_suppressed"
+      ],
+      "properties": {
+        "input": {
+          "type": "string",
+          "description": "Shareable path label: relative to the working directory, home-relative, or a bare file name."
+        },
+        "synthetic": {"type": "boolean"},
+        "events_total": {"type": "integer", "minimum": 0},
+        "events_unique": {"type": "integer", "minimum": 0},
+        "duplicates_suppressed": {"type": "integer", "minimum": 0},
+        "non_synthetic_events": {"type": "integer", "minimum": 0},
+        "time_range": {
+          "type": ["object", "null"],
+          "required": ["start", "end", "duration_seconds"],
+          "properties": {
+            "start": {"type": "string"},
+            "end": {"type": "string"},
+            "duration_seconds": {"type": "integer"}
+          }
+        },
+        "source_types": {"type": "object", "additionalProperties": {"type": "integer"}},
+        "event_types": {"type": "object", "additionalProperties": {"type": "integer"}}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "findings_total",
+        "incidents_total",
+        "findings_by_severity",
+        "incidents_by_severity",
+        "events_by_severity",
+        "top_rules",
+        "top_users",
+        "top_source_ips",
+        "top_source_types",
+        "top_techniques"
+      ],
+      "properties": {
+        "findings_total": {"type": "integer", "minimum": 0},
+        "incidents_total": {"type": "integer", "minimum": 0},
+        "findings_by_severity": {"$ref": "#/$defs/severityCounts"},
+        "incidents_by_severity": {"$ref": "#/$defs/severityCounts"},
+        "events_by_severity": {"$ref": "#/$defs/severityCounts"},
+        "top_rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["rule_id", "rule_name", "count"],
+            "properties": {
+              "rule_id": {"type": "string"},
+              "rule_name": {"type": "string"},
+              "count": {"type": "integer", "minimum": 0}
+            }
+          }
+        },
+        "top_users": {"$ref": "#/$defs/topValues"},
+        "top_source_ips": {"$ref": "#/$defs/topValues"},
+        "top_source_types": {"$ref": "#/$defs/topValues"},
+        "top_techniques": {"$ref": "#/$defs/topValues"}
+      }
+    },
+    "incidents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "incident_id",
+          "title",
+          "severity",
+          "status",
+          "created_at",
+          "updated_at",
+          "finding_ids",
+          "event_count",
+          "entities",
+          "mitre",
+          "timeline",
+          "recommended_actions",
+          "synthetic"
+        ],
+        "properties": {
+          "incident_id": {"type": "string"},
+          "title": {"type": "string"},
+          "severity": {"$ref": "#/$defs/severity"},
+          "status": {"type": "string"},
+          "created_at": {"type": "string"},
+          "updated_at": {"type": "string"},
+          "finding_ids": {"type": "array", "items": {"type": "string"}},
+          "event_count": {"type": "integer", "minimum": 0},
+          "entities": {"type": "object"},
+          "mitre": {"type": "array", "items": {"type": "string"}},
+          "timeline": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["timestamp", "rule_id", "severity", "count", "summary"],
+              "properties": {
+                "timestamp": {"type": "string"},
+                "rule_id": {"type": "string"},
+                "severity": {"$ref": "#/$defs/severity"},
+                "count": {"type": "integer", "minimum": 0},
+                "summary": {"type": "string"}
+              }
+            }
+          },
+          "recommended_actions": {"type": "array", "items": {"type": "string"}},
+          "synthetic": {"const": true}
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "finding_id",
+          "rule_id",
+          "rule_name",
+          "kind",
+          "severity",
+          "description",
+          "first_seen",
+          "last_seen",
+          "count",
+          "event_ids",
+          "group",
+          "entities",
+          "evidence",
+          "mitre",
+          "tags",
+          "synthetic"
+        ],
+        "properties": {
+          "finding_id": {"type": "string"},
+          "rule_id": {"type": "string"},
+          "rule_name": {"type": "string"},
+          "kind": {"enum": ["match", "threshold", "sequence"]},
+          "severity": {"$ref": "#/$defs/severity"},
+          "description": {"type": "string"},
+          "first_seen": {"type": "string"},
+          "last_seen": {"type": "string"},
+          "count": {"type": "integer", "minimum": 0},
+          "event_ids": {"type": "array", "items": {"type": "string"}},
+          "group": {"type": "object"},
+          "entities": {"type": "object"},
+          "evidence": {"type": "array", "items": {"type": "object"}},
+          "mitre": {"type": "array", "items": {"type": "string"}},
+          "tags": {"type": "array", "items": {"type": "string"}},
+          "synthetic": {"const": true}
+        }
+      }
+    },
+    "timeline": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["bucket", "total", "by_severity"],
+        "properties": {
+          "bucket": {"type": "string"},
+          "total": {"type": "integer", "minimum": 0},
+          "by_severity": {"$ref": "#/$defs/severityCounts"}
+        }
+      }
+    },
+    "dedupe": {
+      "type": "object",
+      "required": ["input_events", "unique_events", "duplicate_events", "duplicate_ratio"],
+      "properties": {
+        "mode": {"type": "string"},
+        "window_seconds": {"type": "integer", "minimum": 0},
+        "input_events": {"type": "integer", "minimum": 0},
+        "unique_events": {"type": "integer", "minimum": 0},
+        "duplicate_events": {"type": "integer", "minimum": 0},
+        "duplicate_ratio": {"type": "number", "minimum": 0, "maximum": 1}
+      }
+    },
+    "detection": {"type": "object"},
+    "normalization": {"type": "object"},
+    "redaction": {
+      "type": "object",
+      "required": ["enabled", "mode", "counts", "total"],
+      "properties": {
+        "enabled": {"const": true},
+        "mode": {"enum": ["mask", "hash", "partial"]},
+        "redact_ips": {"type": "boolean"},
+        "salt_configured": {"type": "boolean"},
+        "counts": {"type": "object", "additionalProperties": {"type": "integer"}},
+        "total": {"type": "integer", "minimum": 0}
+      }
+    },
+    "rules": {"type": "object"}
+  },
+  "$defs": {
+    "severity": {"enum": ["critical", "high", "medium", "low", "info"]},
+    "severityCounts": {
+      "type": "object",
+      "required": ["critical", "high", "medium", "low", "info"],
+      "properties": {
+        "critical": {"type": "integer", "minimum": 0},
+        "high": {"type": "integer", "minimum": 0},
+        "medium": {"type": "integer", "minimum": 0},
+        "low": {"type": "integer", "minimum": 0},
+        "info": {"type": "integer", "minimum": 0}
+      }
+    },
+    "topValues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["value", "count"],
+        "properties": {
+          "value": {"type": "string"},
+          "count": {"type": "integer", "minimum": 0}
+        }
+      }
+    }
+  }
+}
