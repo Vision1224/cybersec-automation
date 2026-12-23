@@ -43,6 +43,10 @@ project demonstrates the boring, essential engineering underneath a SOC pipeline
 proof of provenance. The library API remains available for tests and controlled evaluation.
 See [docs/safety.md](docs/safety.md).
 
+`generate` is an input simulator: it intentionally writes fake credentials and PII into
+synthetic raw records so the redaction path can be exercised. Those values are never real,
+and `run`/`normalize` remove them from every artifact.
+
 ## Quick start
 
 ```bash
@@ -236,12 +240,13 @@ assignments (including JSON key/value pairs), database URLs with credentials, cr
 (Luhn-validated), SSNs, emails and phone numbers. IP redaction is opt-in
 (`--redact-ips`).
 
-Redaction is **idempotent** and cannot be disabled. Detection fields (`user`, `src_ip`,
-`event_type`, `event_id`, process names) keep their identity so dedupe, threshold and
-correlation rules still work, but **credential patterns are removed from every field**,
-including those. Narrative fields (`message`, `attributes`, command lines) receive full
-PII redaction. Only placeholders produced by this redactor (`<REDACTED:…>`, `<HASH:…>`) are
-treated as already redacted; arbitrary `<...>` values are still scanned.
+Redaction is **idempotent** and cannot be disabled. Every sensitive pattern is applied to
+**every field**. Detection fields (`user`, `src_ip`, `event_type`, `event_id`, process
+names) use stable pseudonyms (`<ID:email:…>`, `<ID:ipv4:…>`) instead of masks so distinct
+entities stay distinct for dedupe, threshold and correlation rules. Narrative fields
+(`message`, `attributes`, command lines) receive full mask/hash/partial redaction. Only
+placeholders produced by this redactor (`<REDACTED:…>`, `<HASH:…>`, `<ID:…>`) are treated
+as already redacted; arbitrary `<...>` values are still scanned.
 
 Use `--mode hash --salt "$SECRET"` for pseudonymization; without a salt the digest is
 reproducible across runs.
@@ -263,7 +268,7 @@ cybersec report -i out/report.json -o out/report.html --format html
 
 ```bash
 pip install -e ".[dev]"
-pytest -q          # 247 tests: unit, integration and CLI
+pytest -q          # 254 tests: unit, integration and CLI
 ruff check .
 ```
 

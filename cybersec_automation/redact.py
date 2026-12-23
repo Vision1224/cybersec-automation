@@ -78,25 +78,16 @@ DEFAULT_PATTERNS = (
 
 IP_PATTERNS = ("ipv4", "ipv6")
 
-# Credential patterns that must be removed from every field, including the
-# identity/detection fields normally preserved for correlation.
-SECRET_PATTERNS = (
-    "private_key",
-    "aws_secret_key",
-    "aws_access_key",
-    "github_token",
-    "slack_token",
-    "jwt",
-    "bearer_token",
-    "password_assignment",
-    "db_url",
-    "credit_card",
-    "ssn",
-)
+
+# PII patterns that are pseudonymized, not masked, inside identity fields so
+# that dedupe, grouping and correlation keep distinct entities distinct.
+IDENTITY_PATTERNS = frozenset({"email", "phone", "ipv4", "ipv6"})
 
 # Only placeholders produced by this module count as already redacted. An
 # arbitrary "<...>" value is data and must still be scanned.
-PLACEHOLDER_RE = re.compile(r"<(?:REDACTED:[a-z0-9_]+|HASH:[a-z0-9_]+:[0-9a-f]{12})>")
+PLACEHOLDER_RE = re.compile(
+    r"<(?:REDACTED:[a-z0-9_]+|HASH:[a-z0-9_]+:[0-9a-f]{12}|ID:[a-z0-9_]+:[0-9a-f]{12})>"
+)
 
 
 def is_placeholder(value: str) -> bool:
@@ -263,7 +254,6 @@ class RedactionPolicy:
             for name in IP_PATTERNS:
                 if name not in self.patterns:
                     self.patterns.append(name)
-            self.skip_fields = [name for name in self.skip_fields if name not in ("src_ip", "dst_ip")]
         unknown = sorted(set(self.patterns) - set(ALL_PATTERN_NAMES))
         if unknown:
             raise ValueError(f"unknown redaction pattern(s): {', '.join(unknown)}")
@@ -311,7 +301,6 @@ class Redactor:
         elif not self.policy.salt:
             self.policy.salt = os.environ.get(DEFAULT_SALT_ENV, "")
         self.patterns = self.policy.active_patterns()
-        self.secret_patterns = [p for p in self.patterns if p.name in SECRET_PATTERNS]
         self.counts: Counter = Counter()
 
     @classmethod
@@ -329,7 +318,15 @@ class Redactor:
             return _partial(name, secret)
         return f"<REDACTED:{name}>"
 
-    def _replace(self, pattern: Pattern, match: "re.Match[str]") -> str:
+    def _stable_placeholder(self, name: str, secret: str) -> str:
+        digest = hashlib.sha256(
+            f"{self.policy.salt}:{name}:{secret}".encode("utf-8")
+        ).hexdigest()[:12]
+        return f"<ID:{name}:{digest}>"
+
+    def _replace(
+        self, pattern: Pattern, match: "re.Match[str]", stable_identity: bool = False
+    ) -> str:
         groupdict = match.groupdict()
         quote = ""
         if "secret" in groupdict and groupdict["secret"] is not None:
@@ -342,7 +339,10 @@ class Redactor:
             secret = match.group(0)
         if pattern.validator is not None and not pattern.validator(secret):
             return match.group(0)
-        placeholder = quote + self._placeholder(pattern.name, secret) + quote
+        if stable_identity and pattern.name in IDENTITY_PATTERNS:
+            placeholder = quote + self._stable_placeholder(pattern.name, secret) + quote
+        else:
+            placeholder = quote + self._placeholder(pattern.name, secret) + quote
         if pattern.preserve_prefix and "secret" in groupdict:
             start, end = match.span("secret")
             relative = (start - match.start(), end - match.start())
@@ -350,14 +350,16 @@ class Redactor:
             return whole[: relative[0]] + placeholder + whole[relative[1] :]
         return placeholder
 
-    def _apply(self, text: str, patterns: Sequence[Pattern]) -> Tuple[str, Dict[str, int]]:
+    def _apply(
+        self, text: str, patterns: Sequence[Pattern], stable_identity: bool = False
+    ) -> Tuple[str, Dict[str, int]]:
         if not text:
             return text, {}
         counts: Counter = Counter()
         result = text
         for pattern in patterns:
             def _sub(match: "re.Match[str]", pattern: Pattern = pattern) -> str:
-                replaced = self._replace(pattern, match)
+                replaced = self._replace(pattern, match, stable_identity=stable_identity)
                 if replaced != match.group(0):
                     counts[pattern.name] += 1
                 return replaced
@@ -368,17 +370,19 @@ class Redactor:
     def redact_text(self, text: str) -> Tuple[str, Dict[str, int]]:
         return self._apply(text, self.patterns)
 
-    def redact_text_secrets(self, text: str) -> Tuple[str, Dict[str, int]]:
-        """Remove credentials only, leaving emails/phones/IPs intact."""
-        return self._apply(text, self.secret_patterns)
+    def redact_text_identity(self, text: str) -> Tuple[str, Dict[str, int]]:
+        """Redact identity fields, pseudonymizing PII to keep entities distinct."""
+        return self._apply(text, self.patterns, stable_identity=True)
 
     def redact_value(
-        self, value: Any, counts: Optional[Counter] = None, secret_only: bool = False
+        self, value: Any, counts: Optional[Counter] = None, stable_identity: bool = False
     ) -> Any:
         counts = counts if counts is not None else Counter()
         if isinstance(value, str):
             redacted, found = (
-                self.redact_text_secrets(value) if secret_only else self.redact_text(value)
+                self.redact_text_identity(value)
+                if stable_identity
+                else self.redact_text(value)
             )
             counts.update(found)
             return redacted
@@ -395,10 +399,15 @@ class Redactor:
                     counts["secret_field"] += 1
                     redacted[key] = self._placeholder("secret_field", item)
                 else:
-                    redacted[key] = self.redact_value(item, counts, secret_only=secret_only)
+                    redacted[key] = self.redact_value(
+                        item, counts, stable_identity=stable_identity
+                    )
             return redacted
         if isinstance(value, (list, tuple)):
-            return [self.redact_value(item, counts, secret_only=secret_only) for item in value]
+            return [
+                self.redact_value(item, counts, stable_identity=stable_identity)
+                for item in value
+            ]
         return value
 
     def redact_event(self, event: SecurityEvent) -> Tuple[SecurityEvent, Dict[str, int]]:
@@ -407,9 +416,11 @@ class Redactor:
         skip = set(self.policy.skip_fields)
         redacted: Dict[str, Any] = {}
         for key, value in payload.items():
-            # Detection fields keep identities for correlation, but credentials
-            # embedded in them are still removed.
-            redacted[key] = self.redact_value(value, counts, secret_only=key in skip)
+            # Identity fields keep distinct entities distinct via stable
+            # pseudonyms; all sensitive patterns are still applied.
+            redacted[key] = self.redact_value(
+                value, counts, stable_identity=key in skip
+            )
         self.counts.update(counts)
         return SecurityEvent.from_dict(redacted), dict(counts)
 

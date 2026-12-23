@@ -161,10 +161,12 @@ def cmd_normalize(args: argparse.Namespace) -> int:
 def cmd_dedupe(args: argparse.Namespace) -> int:
     events = _load_canonical_events(args.input)
     _require_synthetic(events, args.input)
+    redactor = Redactor(_redaction_policy(args))
     result = deduplicate(events, _dedupe_config(args))
-    _write_event_list(args.out, result.unique_events, args.format)
+    unique = [redactor.redact_event(event)[0] for event in result.unique_events]
+    _write_event_list(args.out, unique, args.format)
     if args.stats_out:
-        write_json(args.stats_out, result.stats)
+        write_json(args.stats_out, redactor.redact_value(result.stats))
     if not args.quiet:
         print(
             f"dedupe: {result.stats['unique_events']} unique, "
@@ -178,8 +180,10 @@ def cmd_dedupe(args: argparse.Namespace) -> int:
 def cmd_classify(args: argparse.Namespace) -> int:
     events = _load_canonical_events(args.input)
     _require_synthetic(events, args.input)
+    redactor = Redactor(_redaction_policy(args))
     profile = _load_profile(args.profile)
     classified = apply_severity(events, profile)
+    classified = [redactor.redact_event(event)[0] for event in classified]
     _write_event_list(args.out, classified, args.format)
     if not args.quiet:
         counts: Dict[str, int] = {}
@@ -197,6 +201,7 @@ def cmd_classify(args: argparse.Namespace) -> int:
 def cmd_detect(args: argparse.Namespace) -> int:
     events = _load_canonical_events(args.input)
     _require_synthetic(events, args.input)
+    redactor = Redactor(_redaction_policy(args))
     rules = _load_rules(args.rules)
     result = detect(
         events,
@@ -205,9 +210,10 @@ def cmd_detect(args: argparse.Namespace) -> int:
         min_severity=args.min_severity,
     )
     if args.format == "jsonl":
-        write_jsonl(args.out, [finding.to_dict() for finding in result.findings])
+        payload = redactor.redact_value([finding.to_dict() for finding in result.findings])
+        write_jsonl(args.out, payload)
     else:
-        write_json(args.out, result.as_dict())
+        write_json(args.out, redactor.redact_value(result.as_dict()))
     if not args.quiet:
         print(
             f"detect: {len(result.findings)} findings from "
@@ -221,6 +227,7 @@ def cmd_report(args: argparse.Namespace) -> int:
     report = _load_json(args.input)
     if not isinstance(report, dict):
         raise CliError("report input must be a JSON object produced by 'cybersec run'")
+    report = Redactor(_redaction_policy(args)).redact_value(report)
     write_text(args.out, render(report, args.format))
     if not args.quiet:
         print(f"rendered {args.format} report -> {args.out}", file=sys.stderr)
@@ -270,12 +277,13 @@ def cmd_run(args: argparse.Namespace) -> int:
     records = load_records(args.input)
     rules = _load_rules(args.rules)
     profile = _load_profile(args.profile)
+    redactor = Redactor(_redaction_policy(args))
     config = PipelineConfig(
         rules=rules,
         severity_profile=profile,
         dedupe_config=_dedupe_config(args),
         correlation_config=CorrelationConfig(window_seconds=args.correlation_window),
-        redaction_policy=_redaction_policy(args),
+        redaction_policy=redactor.policy,
         source=None if args.source == "auto" else args.source,
         keep_raw=args.keep_raw,
         min_severity=args.min_severity,
@@ -296,40 +304,47 @@ def cmd_run(args: argparse.Namespace) -> int:
     findings_path = os.path.join(out_dir, "findings.json")
     write_json(
         findings_path,
-        {
-            "stats": result.detection_result.stats,
-            "findings": [finding.to_dict() for finding in result.findings],
-        },
+        redactor.redact_value(
+            {
+                "stats": result.detection_result.stats,
+                "findings": [finding.to_dict() for finding in result.findings],
+            }
+        ),
     )
     artifacts["findings"] = findings_path
     incidents_path = os.path.join(out_dir, "incidents.json")
     write_json(
         incidents_path,
-        {
-            "count": len(result.incidents),
-            "incidents": [incident.to_dict() for incident in result.incidents],
-        },
+        redactor.redact_value(
+            {
+                "count": len(result.incidents),
+                "incidents": [incident.to_dict() for incident in result.incidents],
+            }
+        ),
     )
     artifacts["incidents"] = incidents_path
 
+    serialized_report = redactor.redact_value(result.report)
     for fmt in formats:
         suffix = {"json": "json", "markdown": "md", "md": "md", "html": "html"}.get(fmt)
         if suffix is None:
             raise CliError(f"unsupported report format {fmt!r}")
         path = os.path.join(out_dir, f"report.{suffix}")
-        write_text(path, render(result.report, fmt))
+        write_text(path, render(serialized_report, fmt))
         artifacts[f"report_{suffix}"] = path
 
     summary_path = os.path.join(out_dir, "run-summary.json")
     write_json(
         summary_path,
-        {
-            "tool": result.report["tool"],
-            "generated_at": result.report["generated_at"],
-            "input": args.input,
-            "artifacts": {name: _display_path(path) for name, path in artifacts.items()},
-            **result.stats,
-        },
+        redactor.redact_value(
+            {
+                "tool": result.report["tool"],
+                "generated_at": result.report["generated_at"],
+                "input": args.input,
+                "artifacts": {name: _display_path(path) for name, path in artifacts.items()},
+                **result.stats,
+            }
+        ),
     )
     artifacts["summary"] = summary_path
 
@@ -426,12 +441,14 @@ def build_parser() -> argparse.ArgumentParser:
     dedupe.add_argument("--dedupe-mode", choices=("window", "exact"), default="window")
     dedupe.add_argument("--key-fields", default="", help="comma-separated fingerprint fields")
     dedupe.add_argument("--stats-out", default=None, help="write dedupe statistics as JSON")
+    _add_redaction_options(dedupe)
     dedupe.add_argument("--quiet", action="store_true")
     dedupe.set_defaults(func=cmd_dedupe)
 
     classify = subparsers.add_parser("classify", help="classify event severity")
     _add_input_output(classify)
     classify.add_argument("--profile", default=None, help="severity profile JSON")
+    _add_redaction_options(classify)
     classify.add_argument("--quiet", action="store_true")
     classify.set_defaults(func=cmd_classify)
 
@@ -442,6 +459,7 @@ def build_parser() -> argparse.ArgumentParser:
     detect_cmd.add_argument("--min-severity", default=None, help="drop findings below this severity")
     detect_cmd.add_argument("--max-evidence", type=int, default=5)
     detect_cmd.add_argument("--format", choices=("json", "jsonl"), default="json")
+    _add_redaction_options(detect_cmd)
     detect_cmd.add_argument("--quiet", action="store_true")
     detect_cmd.set_defaults(func=cmd_detect)
 
@@ -449,6 +467,7 @@ def build_parser() -> argparse.ArgumentParser:
     report_cmd.add_argument("-i", "--input", required=True)
     report_cmd.add_argument("-o", "--out", default="-")
     report_cmd.add_argument("--format", choices=("json", "markdown", "md", "html"), default="markdown")
+    _add_redaction_options(report_cmd)
     report_cmd.add_argument("--quiet", action="store_true")
     report_cmd.set_defaults(func=cmd_report)
 
@@ -506,7 +525,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         return int(args.func(args))
     except (CliError, InputError, NormalizationError, RuleError, ValueError, OSError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        message, _ = Redactor().redact_text(str(exc))
+        print(f"error: {message}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:  # pragma: no cover
         print("interrupted", file=sys.stderr)
