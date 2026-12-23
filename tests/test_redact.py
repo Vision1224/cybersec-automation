@@ -143,7 +143,8 @@ def test_event_redaction_preserves_detection_fields():
     )
     redacted, counts = Redactor().redact_event(event)
     assert redacted.event_id == "evt-1"
-    assert redacted.user == "alice@example.com"
+    assert redacted.user.startswith("<ID:email:")
+    assert "alice@example.com" not in redacted.user
     assert redacted.src_ip == "203.0.113.44"
     assert "alice@example.com" not in redacted.message
     assert "Hunter2!" not in redacted.message
@@ -178,7 +179,11 @@ def test_redaction_removes_secrets_from_detection_fields():
 
 def test_only_recognized_placeholders_are_preserved():
     redactor = Redactor()
-    for value in ("<REDACTED:email>", "<HASH:email:0123456789ab>"):
+    for value in (
+        "<REDACTED:email>",
+        "<HASH:email:0123456789ab>",
+        "<ID:email:0123456789ab>",
+    ):
         assert redactor.redact_value({"note": value}) == {"note": value}
         assert redactor.redact_text(f"note {value}")[0] == f"note {value}"
     text = "password=<REDACTED:password_assignment>"
@@ -192,6 +197,47 @@ def test_arbitrary_angle_bracket_values_are_still_redacted():
     assert counts["password_assignment"] == 1
     value = redactor.redact_value({"password": "<Hunter2>"})
     assert value["password"] == "<REDACTED:secret_field>"
+
+
+def test_identity_pseudonyms_are_stable_and_distinct():
+    def event(user: str) -> SecurityEvent:
+        return SecurityEvent(
+            timestamp=parse_timestamp("2026-12-20T10:00:00Z"),
+            source="test",
+            source_type="auth",
+            event_type="login_failure",
+            user=user,
+        )
+
+    redactor = Redactor()
+    first, _ = redactor.redact_event(event("alice@example.com"))
+    second, _ = redactor.redact_event(event("alice@example.com"))
+    other, _ = redactor.redact_event(event("bob@example.com"))
+    assert first.user == second.user
+    assert first.user != other.user
+    assert first.user.startswith("<ID:email:")
+
+
+def test_ip_pseudonyms_preserve_correlation_when_enabled():
+    def event(src_ip: str) -> SecurityEvent:
+        return SecurityEvent(
+            timestamp=parse_timestamp("2026-12-20T10:00:00Z"),
+            source="test",
+            source_type="firewall",
+            event_type="network_deny",
+            src_ip=src_ip,
+            message=f"denied from {src_ip}",
+        )
+
+    redactor = Redactor(RedactionPolicy(redact_ips=True))
+    first, _ = redactor.redact_event(event("203.0.113.44"))
+    second, _ = redactor.redact_event(event("203.0.113.44"))
+    other, _ = redactor.redact_event(event("198.51.100.23"))
+    assert first.src_ip == second.src_ip
+    assert first.src_ip != other.src_ip
+    assert first.src_ip.startswith("<ID:ipv4:")
+    assert "203.0.113.44" not in first.message
+    assert first.message == "denied from <REDACTED:ipv4>"
 
 
 def test_policy_cannot_disable_redaction():
