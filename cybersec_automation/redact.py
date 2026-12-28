@@ -621,6 +621,27 @@ def _closing_quote(text: str, start: int, quote: str) -> int:
     return first
 
 
+_TRIPLE_LOOKAHEAD = 65536
+_triple_memo: Dict[str, Tuple[Any, int, int]] = {}
+
+
+def _next_triple_quote(text: str, start: int, triple: str) -> int:
+    """Start of the next triple quote at or after start, at most 64 KiB ahead; -1 if
+    none. The last answer per kind of quote is kept, so a line of many unclosed
+    openers searches each part of the line about once."""
+    hit = _triple_memo.get(triple)
+    if hit is not None and hit[0] is text and hit[1] <= start and (hit[2] >= start or hit[2] < 0):
+        found = hit[2]
+        if found < 0 or found - start > _TRIPLE_LOOKAHEAD:
+            return -1
+        return found
+    found = text.find(triple, start)
+    _triple_memo[triple] = (text, start, found)
+    if found < 0 or found - start > _TRIPLE_LOOKAHEAD:
+        return -1
+    return found
+
+
 def _bounded_run(text: str, index: int, run: "re.Pattern[str]", maximum: int) -> int:
     """End of the run that run matches at index, or -1 if it is longer than maximum."""
     match = run.match(text, index)
@@ -2272,6 +2293,26 @@ class Redactor:
                 return None
             return terminator, (
                 text[index:body_start] + self._emit("password_assignment", body) + newline
+            )
+        triple = text[cursor : cursor + 3]
+        if triple in ('"""', "'''"):
+            # Python triple-quoted value: password = """\nx\n""".
+            close = _next_triple_quote(text, cursor + 3, triple)
+            if close < 0:
+                return None
+            body = text[cursor + 3 : close]
+            if not body.strip() or not _is_meaningful_assignment_secret(body.strip()):
+                return None
+            # The newlines next to the quotes stay, so the layout is kept.
+            lead = body[: len(body) - len(body.lstrip("\r\n"))]
+            trail = body[len(body.rstrip("\r\n")) :]
+            body = body[len(lead) : len(body) - len(trail)]
+            return close + 3, (
+                text[index : cursor + 3]
+                + lead
+                + self._emit("password_assignment", body)
+                + trail
+                + triple
             )
         if text[cursor] in "\"'":
             quote = text[cursor]
