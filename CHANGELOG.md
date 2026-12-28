@@ -8,6 +8,21 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Redaction now covers every `Authorization` / `Proxy-Authorization` scheme (Digest,
+  Negotiate, NTLM, ApiKey, AWS4-HMAC-SHA256 and others), case-insensitive or unusual
+  private-key headers, YAML multi-line values, list items and anchors, JSON values under
+  secret keys that are numbers, lists or nested objects, numeric passwords under secret
+  keys, long `--password` / `--token` flags, and prefixed or suffixed key names such as
+  `SECRET_KEY_BASE`, `API_KEY_2` and `X_SECRET`, so those values no longer reach events,
+  findings, incidents or reports.
+- Redaction now leaves ordinary prose and identifiers readable, including
+  `Pass: 3 tests`, `Secret: the meeting moved`, `Password: must be 12 characters`,
+  `sort_key`, `cache_key`, `public_key`, `TURKEY` and `GET /search?key=page`, while a
+  bare URL `key=` is still redacted when its value looks secret-like. Count metadata in
+  reports is no longer mistaken for a secret field.
+- Redaction patterns no longer backtrack catastrophically on long unbroken runs of
+  letters, digits or base64 characters; a 100,000-character value completes in well under
+  a second instead of tens of seconds.
 - Redaction now covers HTTP Basic and short Bearer/Token authorization headers,
   `X-Api-Key`-style headers, bare environment assignments (`DB_PASSWORD=…`,
   `GITHUB_TOKEN=…`), `docker run -e`, JSON/YAML secret keys, quoted and multi-word

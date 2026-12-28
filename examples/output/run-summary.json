@@ -44,9 +44,8 @@
     "non_synthetic": 0,
     "redactions": {
       "email": 22,
-      "password_assignment": 2,
-      "secret_field": 3,
-      "aws_access_key": 2
+      "long_password_flag": 2,
+      "secret_field": 5
     }
   },
   "dedupe": {
@@ -335,9 +334,8 @@
     "salt_configured": false,
     "counts": {
       "email": 22,
-      "password_assignment": 2,
-      "secret_field": 3,
-      "aws_access_key": 2
+      "long_password_flag": 2,
+      "secret_field": 5
     },
     "total": 29
   }
