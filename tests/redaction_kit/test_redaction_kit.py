@@ -58,9 +58,9 @@ REPO = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir))
 
 @pytest.mark.parametrize("label", list(kit_timing.SHAPES))
 def test_long_line_is_hidden_and_linear(label):
-    """v4: planted secrets hidden at three sizes, growth per step under 5x, fitted
-    exponent under 1.2, every size under 60x a reference scan on the same line; a
-    timing-only failure is timed once more (kit_timing.check_shape)."""
+    """v5: one run in a worker process timed on this process's clock; planted secrets
+    hidden at three sizes, growth per step under 5x, fitted exponent under 1.2, every
+    size under 60x a reference scan of the same line (kit_timing.check_shape)."""
     result, fails, rc, err = kit_timing.check_shape(REPO, label)
     assert result is not None, f"{label}: child failed (returncode {rc}): {err}"
     assert not fails, "; ".join(fails)
