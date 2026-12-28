@@ -910,6 +910,14 @@ class Redactor:
         }
     )
     _HEADER_FIRST_LETTERS = frozenset(name[0] for name in _HEADER_NAMES)
+    # Authorization headers also appear as "Name=value" as well as "Name: value".
+    _AUTH_HEADERS = frozenset(
+        {
+            "authorization",
+            "proxy-authorization",
+            "x-authorization",
+        }
+    )
     # Headers whose whole value is the credential (no scheme word).
     _TOKEN_HEADERS = frozenset(
         {
@@ -1390,7 +1398,14 @@ class Redactor:
             cursor += 3
             while lower.startswith("%20", cursor):
                 cursor += 3
+        elif name in self._AUTH_HEADERS and lower.startswith("%3d", cursor):
+            # URL-encoded "Name%3Dvalue"
+            cursor += 3
+            while lower.startswith("%20", cursor):
+                cursor += 3
         elif cursor < len(text) and text[cursor] == ":":
+            cursor += 1
+        elif name in self._AUTH_HEADERS and cursor < len(text) and text[cursor] == "=":
             cursor += 1
         elif (
             name in self._TOKEN_HEADERS
