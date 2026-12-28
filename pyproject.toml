@@ -50,6 +50,8 @@ cybersec_automation = ["data/*.json", "data/**/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Import the package from this checkout, not an installed copy, wherever pytest starts.
+pythonpath = ["."]
 addopts = "-ra"
 filterwarnings = ["error::DeprecationWarning:cybersec_automation.*"]
 

@@ -9,7 +9,9 @@ from cybersec_automation.redact import Redactor
 
 SMALL_SIZE = 256 * 1024
 LARGE_SIZE = 1024 * 1024
-CEILING_SECONDS = 3.0
+# The 1 MiB ceiling is a multiple of a plain Python scan of the same line, timed here,
+# so a slower machine gets a higher ceiling (a fixed 3 s failed on a slower runner).
+CEILING_FACTOR = 60.0
 MAX_GROWTH = 6.0
 UNITS = (
     "=", ":", ";", "&", "?", "/", "@", '"', "'", "{", "}", "[", "]",
@@ -30,6 +32,30 @@ UNITS = (
 KEYWORD_TAIL = " token secret password"
 
 
+def _reference(text: str) -> str:
+    out = []
+    append = out.append
+    for i in range(len(text)):
+        ch = text[i]
+        if ch.isalnum() or ch in "_-.":
+            append(ch)
+        elif ch in " \t":
+            append(" ")
+        else:
+            append(ch)
+    return "".join(out)
+
+
+def _ceiling(unit: str, tail: str = "") -> float:
+    text = (unit * (LARGE_SIZE // len(unit) + 1))[: LARGE_SIZE - len(tail)] + tail
+    runs = []
+    for _ in range(2):
+        started = time.perf_counter()
+        _reference(text)
+        runs.append(time.perf_counter() - started)
+    return CEILING_FACTOR * min(runs)
+
+
 def _best_time(unit: str, size: int, tail: str = "") -> float:
     text = (unit * (size // len(unit) + 1))[: size - len(tail)] + tail
     runs = []
@@ -44,7 +70,8 @@ def _best_time(unit: str, size: int, tail: str = "") -> float:
 def test_repeated_unit_is_linear(unit):
     small = _best_time(unit, SMALL_SIZE)
     large = _best_time(unit, LARGE_SIZE)
-    assert large < CEILING_SECONDS, f"{unit!r} took {large:.3f}s at 1 MiB"
+    ceiling = _ceiling(unit)
+    assert large < ceiling, f"{unit!r} took {large:.3f}s at 1 MiB (ceiling {ceiling:.2f}s)"
     if large >= 0.25:
         assert large / small < MAX_GROWTH, (
             f"{unit!r} grew {large / small:.1f}x from 256 KiB to 1 MiB"
@@ -61,7 +88,8 @@ KEYWORD_UNITS = (
 def test_repeated_unit_with_keywords_is_linear(unit):
     small = _best_time(unit, SMALL_SIZE, KEYWORD_TAIL)
     large = _best_time(unit, LARGE_SIZE, KEYWORD_TAIL)
-    assert large < CEILING_SECONDS, f"{unit!r} took {large:.3f}s at 1 MiB"
+    ceiling = _ceiling(unit, KEYWORD_TAIL)
+    assert large < ceiling, f"{unit!r} took {large:.3f}s at 1 MiB (ceiling {ceiling:.2f}s)"
     if large >= 0.25:
         assert large / small < MAX_GROWTH, (
             f"{unit!r} grew {large / small:.1f}x from 256 KiB to 1 MiB"
