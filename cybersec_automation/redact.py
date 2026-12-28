@@ -550,6 +550,14 @@ _IPV6_RUN = re.compile(r"[0-9a-fA-F:]{1,%d}" % (_IPV6_MAX + 1))
 # At least four digits within the next 32 characters of phone/card punctuation.
 # A "<...>" span inside a URL or query value (a placeholder): no "<" inside, bounded.
 _ANGLE_SPAN = re.compile(r"<[^<>]{0,256}>")
+# Same character classes as the old loops: isalnum() or "._%+-" (local part), and
+# isalnum() or ".-" (domain); [^\W_] is a letter or digit.
+# isalnum() or "_.%-", not running into "%3d" (an encoded "=")
+_KEY_RUN = re.compile(r"(?:(?!%3[dD])[\w.%\-])*")
+# isalnum() or "-_"
+_HEADER_NAME_RUN = re.compile(r"[\w\-]*")
+_EMAIL_LOCAL = re.compile(r"(?:[^\W_]|[._%+\-])*")
+_EMAIL_DOMAIN = re.compile(r"(?:[^\W_]|[.\-])*")
 _XML_ATTR = re.compile(
     r"""(?P<name>[A-Za-z_][\w:.-]{0,63})\s*=\s*(?:"(?P<dq>[^"]{0,4096})"|'(?P<sq>[^']{0,4096})')"""
 )
@@ -767,6 +775,8 @@ class Redactor:
             "wget",
         }
     )
+    # First letters of every command word, a cheap test before _scan_command.
+    _COMMAND_FIRST_LETTERS = frozenset(word[0] for word in _COMMANDS)
     _SECRET_FLAG_WORDS = frozenset(
         {
             "password",
@@ -818,13 +828,9 @@ class Redactor:
 
     @classmethod
     def _read_key(cls, text: str, index: int) -> int:
-        end = index
-        limit = min(len(text), index + 128)
-        while end < limit and cls._is_key_char(text[end]):
-            if text[end] == "%" and text[end : end + 3].lower() == "%3d":
-                break
-            end += 1
-        return end
+        # Key characters are isalnum() or "_.%-", stopping before "%3d" (an encoded
+        # "="), at most 128 of them. One regex match instead of a Python loop.
+        return _KEY_RUN.match(text, index, index + 128).end()
 
     def _read_token(self, text: str, index: int, extra: str = "") -> int:
         # Every position inside one run of token characters ends at the same place, so
@@ -1126,12 +1132,7 @@ class Redactor:
     def _scan_header(self, text: str, lower: str, index: int):
         if not self._at_word_start(text, index):
             return None
-        name_end = index
-        limit = min(len(text), index + 64)
-        while name_end < limit and (
-            text[name_end].isalnum() or text[name_end] in "-_"
-        ):
-            name_end += 1
+        name_end = _HEADER_NAME_RUN.match(text, index, index + 64).end()
         name = lower[index:name_end]
         if name not in self._HEADER_NAMES:
             return None
@@ -1663,12 +1664,7 @@ class Redactor:
     def _scan_command(self, text: str, lower: str, index: int):
         if not self._at_word_start(text, index):
             return None
-        end_word = index
-        limit = min(len(text), index + 64)
-        while end_word < limit and (
-            text[end_word].isalnum() or text[end_word] in "_-"
-        ):
-            end_word += 1
+        end_word = _HEADER_NAME_RUN.match(text, index, index + 64).end()
         word = lower[index:end_word].replace("-", "")
         if word not in self._COMMANDS:
             return None
@@ -2063,19 +2059,10 @@ class Redactor:
             if index == 0 or not (
                 text[index - 1].isalnum() or text[index - 1] in "._%+-"
             ):
-                cursor = index
                 limit = min(len(text), index + 128)
-                while cursor < limit and (
-                    text[cursor].isalnum() or text[cursor] in "._%+-"
-                ):
-                    cursor += 1
+                cursor = _EMAIL_LOCAL.match(text, index, limit).end()
                 if cursor < limit and cursor < len(text) and text[cursor] == "@":
-                    end = cursor + 1
-                    domain_limit = min(len(text), end + 255)
-                    while end < domain_limit and (
-                        text[end].isalnum() or text[end] in ".-"
-                    ):
-                        end += 1
+                    end = _EMAIL_DOMAIN.match(text, cursor + 1, cursor + 256).end()
                     candidate = text[index:end]
                     _, _, domain = candidate.partition("@")
                     suffix = domain.rsplit(".", 1)[-1] if "." in domain else ""
@@ -2364,8 +2351,12 @@ class Redactor:
                     found = self._scan_url(text, lower, index)
                 if found is None and at_word and has_env and ch in "sSeE":
                     found = self._scan_env_command(text, lower, index)
-                if found is None and at_word and has_commands and not ch.isdigit():
-                    # No command word starts with a digit.
+                if (
+                    found is None
+                    and at_word
+                    and has_commands
+                    and lower[index] in self._COMMAND_FIRST_LETTERS
+                ):
                     found = self._scan_command(text, lower, index)
                     if found is not None and len(found) == 3:
                         pending = found[2]
