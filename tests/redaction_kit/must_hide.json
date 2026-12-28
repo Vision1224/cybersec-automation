@@ -1018,5 +1018,12 @@
   "secret": "FakeIndented1",
   "source": "cybersec-redaction-review-89bd478/probe_new.py",
   "gate": true
+ },
+ {
+  "label": "xml element password",
+  "text": "<password>XmlFake31</password>",
+  "secret": "XmlFake31",
+  "gate": true,
+  "note": "v2: escaped v1 on both repos (held-out probe, Dec 28)"
  }
 ]

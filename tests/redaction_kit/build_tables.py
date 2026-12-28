@@ -21,6 +21,9 @@ extra_keep = ["pass=120", "sid=1 event", "mysql -P 3306", "Secret: the meeting m
               "cache_key=user:42", "public_key=ssh-ed25519.pub", "TURKEY sandwich", "/search?key=value&page=2",
               "Pass: 3 tests", "Password: must be 12 characters", "nc -p 8080 listener up", "session started", "code review done"]
 for t in extra_keep: keep.setdefault(t, {"text": t, "source": "coordinator 02:53Z list"})
+# v2 (Dec 28): escaped on both repos in a held-out probe
+extra_hide = [("xml element password", "<password>XmlFake31</password>", "XmlFake31")]
+for l, t, sec in extra_hide: hide.setdefault(t, {"label": l, "text": t, "secret": sec, "source": "held-out probe Dec 28"})
 json.dump(list(hide.values()), open(os.path.join(HERE, "must_hide.json"), "w"), indent=1, ensure_ascii=False)
 json.dump(list(keep.values()), open(os.path.join(HERE, "must_keep.json"), "w"), indent=1, ensure_ascii=False)
 print("must_hide", len(hide), "must_keep", len(keep))
