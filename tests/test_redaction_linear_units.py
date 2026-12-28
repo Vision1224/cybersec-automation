@@ -85,6 +85,7 @@ KEYWORD_UNITS = (
     "&lt;", "&lt;a=&quot;", "&lt;key=&quot;password&quot; value=&quot;",
     '<setting name="secret">', '<setting name="secret"> ',
     'password="""', "secret='''x", 'password="""\n',
+    "export PASSWORD=\\\n", "\\\n", "PASSWORD=\\\n\\\n",
 )
 
 

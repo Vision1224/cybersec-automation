@@ -642,6 +642,36 @@ def _next_triple_quote(text: str, start: int, triple: str) -> int:
     return found
 
 
+def _value_start(text: str, cursor: int, blank_lines: bool) -> int:
+    """Where a value starts when its key ends a line: past shell line continuations
+    (up to three "\\" lines in a row) and, when blank_lines is set, past up to three
+    blank lines (JSON, YAML). Returns cursor unchanged when no value follows."""
+    probe = cursor
+    if text.startswith("\\\n", probe) or text.startswith("\\\r\n", probe):
+        # Up to three continuation lines in a row ("PASSWORD=\\" then "\\" then x).
+        for _ in range(3):
+            probe = text.find("\n", probe) + 1
+            while probe < len(text) and text[probe] in " \t":
+                probe += 1
+            if not (text.startswith("\\\n", probe) or text.startswith("\\\r\n", probe)):
+                break
+        if probe < len(text) and text[probe] not in "\r\n\\":
+            cursor = probe
+    elif blank_lines and cursor < len(text) and text[cursor] in "\r\n":
+        for _ in range(4):
+            if probe < len(text) and text[probe] == "\r":
+                probe += 1
+            if probe >= len(text) or text[probe] != "\n":
+                break
+            probe += 1
+            while probe < len(text) and text[probe] in " \t":
+                probe += 1
+            if probe < len(text) and text[probe] not in "\r\n":
+                cursor = probe
+                break
+    return cursor
+
+
 def _bounded_run(text: str, index: int, run: "re.Pattern[str]", maximum: int) -> int:
     """End of the run that run matches at index, or -1 if it is longer than maximum."""
     match = run.match(text, index)
@@ -2114,6 +2144,7 @@ class Redactor:
             cursor += 1
             while cursor < len(text) and text[cursor] in " \t":
                 cursor += 1
+        cursor = _value_start(text, cursor, blank_lines=False)
         if cursor >= len(text):
             return None
         if text[cursor] in "\"'":
@@ -2255,27 +2286,7 @@ class Redactor:
             return None
         while cursor < len(text) and text[cursor] in " \t":
             cursor += 1
-        # A value on a following line: after blank lines (at most three) or after a
-        # shell line continuation ("PASSWORD=\\" then the value on the next line).
-        probe = cursor
-        if text.startswith("\\\n", probe) or text.startswith("\\\r\n", probe):
-            probe = text.find("\n", probe) + 1
-            while probe < len(text) and text[probe] in " \t":
-                probe += 1
-            if probe < len(text) and text[probe] not in "\r\n":
-                cursor = probe
-        elif cursor < len(text) and text[cursor] in "\r\n":
-            for _ in range(4):
-                if probe < len(text) and text[probe] == "\r":
-                    probe += 1
-                if probe >= len(text) or text[probe] != "\n":
-                    break
-                probe += 1
-                while probe < len(text) and text[probe] in " \t":
-                    probe += 1
-                if probe < len(text) and text[probe] not in "\r\n":
-                    cursor = probe
-                    break
+        cursor = _value_start(text, cursor, blank_lines=True)
         if cursor >= len(text):
             return None
         heredoc = _HEREDOC_START.match(text, cursor)
