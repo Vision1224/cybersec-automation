@@ -9,10 +9,12 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - Redaction now covers HTTP Basic authorization headers, `net user` password changes,
-  inline `mysql`/`sshpass`/`curl` credentials, URL query secrets (`token`, `key`, `sig`,
-  `signature`, `code`, `session`, `sid`), Azure storage keys and SAS values, passphrases and
-  `set`/`setx`/`export`/`$env:` variables ending in `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`
-  or `KEY`, so those values no longer reach events, findings, incidents or reports.
+  `Cookie`/`Set-Cookie` header values, inline `mysql`/`sshpass`/`curl` credentials,
+  container and registry `login` password flags (`-p`, `--password`, `--password=`), URL
+  query secrets (`token`, `key`, `sig`, `signature`, `code`, `session`, `sid`), Azure
+  storage keys and SAS values, passphrases and `set`/`setx`/`export`/`$env:` variables
+  ending in `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN` or `KEY`, so those values no longer
+  reach events, findings, incidents or reports.
 
 ## [1.0.0rc1] - 2026-12-23
 

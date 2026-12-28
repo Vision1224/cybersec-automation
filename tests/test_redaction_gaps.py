@@ -46,6 +46,41 @@ CREDENTIAL_CASES = [
     ("env_export", "export MY_SECRET=S3cretExport!", "S3cretExport!"),
     ("env_setx", "setx API_TOKEN S3cretSetx!", "S3cretSetx!"),
     ("env_dollar", "$env:PASSWORD = 'S3cretDollarEnv!'", "S3cretDollarEnv!"),
+    (
+        "cookie_header",
+        "header Cookie: session=FAKECOOKIE1; theme=FAKETHEME2",
+        "FAKECOOKIE1",
+    ),
+    (
+        "set_cookie_header",
+        "Set-Cookie: session=FAKECOOKIE3; Path=/app; HttpOnly",
+        "FAKECOOKIE3",
+    ),
+    (
+        "docker_login_short",
+        "docker login -u bob -p FAKEDOCKER1 registry.example",
+        "FAKEDOCKER1",
+    ),
+    (
+        "docker_login_long_space",
+        "docker login -u bob --password FAKEDOCKER2 registry.example",
+        "FAKEDOCKER2",
+    ),
+    (
+        "docker_login_long_equals",
+        "docker login -u bob --password=FAKEDOCKER3 registry.example",
+        "FAKEDOCKER3",
+    ),
+    (
+        "podman_login",
+        "podman login -u bob -p FAKEPODMAN4 registry.example",
+        "FAKEPODMAN4",
+    ),
+    (
+        "helm_registry_login",
+        "helm registry login -u bob -p FAKEHELM5 registry.example",
+        "FAKEHELM5",
+    ),
 ]
 
 
@@ -118,6 +153,34 @@ def test_new_credential_patterns_are_idempotent(case_id, payload, secret, mode):
     assert once == twice, case_id
     assert second_counts == {}, case_id
     assert counts, case_id
+
+
+def test_cookie_header_redacts_every_value_but_keeps_names():
+    redactor = Redactor()
+    redacted, counts = redactor.redact_text(
+        "header Cookie: session=FAKECOOKIE1; theme=FAKETHEME2"
+    )
+    assert "FAKECOOKIE1" not in redacted
+    assert "FAKETHEME2" not in redacted
+    assert "session=" in redacted
+    assert "theme=" in redacted
+    assert counts["cookie_header"] == 2
+
+    redacted, counts = redactor.redact_text(
+        "Set-Cookie: session=FAKECOOKIE3; Path=/app; HttpOnly"
+    )
+    assert "FAKECOOKIE3" not in redacted
+    assert "session=" in redacted
+    assert "Path=" in redacted
+    assert "HttpOnly" in redacted
+    assert counts["cookie_header"] == 2
+
+
+def test_login_password_flags_outside_login_commands_stay_readable():
+    text = "start the service with -p 8080 and --password-file /tmp/creds"
+    redacted, counts = Redactor().redact_text(text)
+    assert redacted == text
+    assert counts == {}
 
 
 def test_ordinary_text_stays_readable():

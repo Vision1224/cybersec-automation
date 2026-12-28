@@ -70,8 +70,10 @@ DEFAULT_PATTERNS = (
     "bearer_token",
     "basic_auth",
     "password_assignment",
+    "login_password",
     "passphrase_assignment",
     "env_secret_assignment",
+    "cookie_header",
     "windows_net_user",
     "mysql_password",
     "sshpass_password",
@@ -165,6 +167,15 @@ class Pattern:
     regex: "re.Pattern[str]"
     preserve_prefix: bool = False
     validator: Optional[Callable[[str], bool]] = None
+    context: Optional[Callable[["re.Match[str]"], bool]] = None
+
+
+_COOKIE_HEADER_RE = re.compile(r"(?i)\b(?:Set-Cookie|Cookie)\s*:")
+
+
+def _in_cookie_header(match: "re.Match[str]") -> bool:
+    line_start = match.string.rfind("\n", 0, match.start()) + 1
+    return bool(_COOKIE_HEADER_RE.search(match.string[line_start:match.start()]))
 
 
 _PATTERNS: Dict[str, Pattern] = {
@@ -218,6 +229,14 @@ _PATTERNS: Dict[str, Pattern] = {
         ),
         preserve_prefix=True,
     ),
+    "login_password": Pattern(
+        "login_password",
+        re.compile(
+            r"(?i)\blogin\b[^\n]*?\s(?:-p\s*|--password(?:=|\s+))"
+            r"(?P<secret>\"[^\"]*\"|'[^']*'|\S+)"
+        ),
+        preserve_prefix=True,
+    ),
     "passphrase_assignment": Pattern(
         "passphrase_assignment",
         re.compile(
@@ -236,6 +255,14 @@ _PATTERNS: Dict[str, Pattern] = {
             r"(?P<secret>\"[^\"]*\"|'[^']*'|[^\s,;&}]+)"
         ),
         preserve_prefix=True,
+    ),
+    "cookie_header": Pattern(
+        "cookie_header",
+        re.compile(
+            r"(?P<name>[A-Za-z0-9_.-]+)=(?P<secret>[^;\r\n]*)"
+        ),
+        preserve_prefix=True,
+        context=_in_cookie_header,
     ),
     "windows_net_user": Pattern(
         "windows_net_user",
@@ -412,6 +439,8 @@ class Redactor:
     def _replace(
         self, pattern: Pattern, match: "re.Match[str]", stable_identity: bool = False
     ) -> str:
+        if pattern.context is not None and not pattern.context(match):
+            return match.group(0)
         groupdict = match.groupdict()
         quote = ""
         if "secret" in groupdict and groupdict["secret"] is not None:
