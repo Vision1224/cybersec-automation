@@ -14,6 +14,30 @@ HIDDEN = [
     ("Authorization: HOBA result=FakeAa6", "FakeAa6"),
     ("x-api-key:FakeHa2value", "FakeHa2value"),
     ("X-Goog-Api-Key: FakeGoog12345", "FakeGoog12345"),
+    # Any Authorization scheme carries a credential, not only the registered ones.
+    ("Authorization: CustomScheme FakeUnknown1", "FakeUnknown1"),
+    ("Authorization: SomeNewAuth FakeUnknown2", "FakeUnknown2"),
+    ("Proxy-Authorization: Whatever FakeUnknown3", "FakeUnknown3"),
+    ("X-Authorization: CustomScheme FakeUnknown4", "FakeUnknown4"),
+    ("Authorization: CustomScheme short1", "short1"),
+    ("upstream sent Authorization: CustomScheme FakeUnknown5 to the gateway", "FakeUnknown5"),
+    ('curl -H "Authorization: CustomScheme FakeUnknown6" https://h.example', "FakeUnknown6"),
+    # Everything after an unknown scheme is the credential.
+    ("Authorization: CustomScheme 987654321", "987654321"),
+    (
+        "Authorization: CustomScheme id=FakeId123 signature=FakeSig456789",
+        "FakeSig456789",
+    ),
+    ("Authorization: FakeStandalone123", "FakeStandalone123"),
+    ("Authorization: CustomScheme Q9", "Q9"),
+    ("Proxy-Authorization: Whatever 246813579", "246813579"),
+    # Equals sign instead of a colon.
+    ("Authorization=Weird abcdef123456", "abcdef123456"),
+    ("Authorization=Bearer FakeEquals1", "FakeEquals1"),
+    ("Authorization=FakeEquals2", "FakeEquals2"),
+    ("Proxy-Authorization=Weird FakeEquals3", "FakeEquals3"),
+    ("X-Authorization=Weird FakeEquals4", "FakeEquals4"),
+    ("Authorization%3DWeird FakeEquals5", "FakeEquals5"),
 ]
 
 UNCHANGED = [
@@ -21,6 +45,10 @@ UNCHANGED = [
     "X-Api-Key header is required",
     "Authorization: required for /admin",
     "Authorization: Basic realm required",
+    "Authorization=denied",
+    "Authorization=required for /admin",
+    "Authorization=see docs",
+    "Proxy-Authorization=denied",
 ]
 
 

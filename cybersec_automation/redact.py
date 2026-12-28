@@ -380,6 +380,24 @@ _PROSE_FIRST_WORDS = frozenset(
     }
 )
 
+# Words that follow "Authorization:" in prose, not credentials.
+_AUTH_PROSE_WORDS = (
+    _BENIGN_SECRET_VALUES
+    | _PROSE_FIRST_WORDS
+    | {
+        "allowed",
+        "blocked",
+        "denied",
+        "forbidden",
+        "granted",
+        "invalid",
+        "needed",
+        "needs",
+        "pending",
+        "unauthorized",
+    }
+)
+
 
 _NON_SECRET_IDENTIFIER_KEYS = frozenset(
     {
@@ -892,6 +910,14 @@ class Redactor:
         }
     )
     _HEADER_FIRST_LETTERS = frozenset(name[0] for name in _HEADER_NAMES)
+    # Authorization headers also appear as "Name=value" as well as "Name: value".
+    _AUTH_HEADERS = frozenset(
+        {
+            "authorization",
+            "proxy-authorization",
+            "x-authorization",
+        }
+    )
     # Headers whose whole value is the credential (no scheme word).
     _TOKEN_HEADERS = frozenset(
         {
@@ -1307,7 +1333,27 @@ class Redactor:
         if scheme in self._AUTH_SCHEMES and rest.strip():
             name = "bearer_token" if scheme == "bearer" else "authorization_header"
             return leading + self._emit(name, rest.strip()), 1
-        return value, 0
+        if is_placeholder(body) or _starts_with_placeholder(body):
+            return value, 0
+        if rest.strip():
+            # Unknown scheme: everything after the scheme word is the credential.
+            if scheme in _AUTH_PROSE_WORDS:
+                return value, 0
+            secret = rest.strip()
+            if is_placeholder(secret) or _starts_with_placeholder(secret):
+                return value, 0
+            start = value.index(secret, len(leading) + len(first))
+            end = start + len(secret)
+            return (
+                value[:start]
+                + self._emit("authorization_header", secret)
+                + value[end:]
+            ), 1
+        # No scheme word: a lone token is the credential itself.
+        if scheme in self._AUTH_SCHEMES or scheme in _AUTH_PROSE_WORDS:
+            return value, 0
+        trailing = value[len(value.rstrip()) :]
+        return leading + self._emit("authorization_header", body) + trailing, 1
 
     def _redact_cookie_line(self, value: str, set_cookie: bool) -> Tuple[str, int]:
         segments = value.split(";")
@@ -1352,7 +1398,14 @@ class Redactor:
             cursor += 3
             while lower.startswith("%20", cursor):
                 cursor += 3
+        elif name in self._AUTH_HEADERS and lower.startswith("%3d", cursor):
+            # URL-encoded "Name%3Dvalue"
+            cursor += 3
+            while lower.startswith("%20", cursor):
+                cursor += 3
         elif cursor < len(text) and text[cursor] == ":":
+            cursor += 1
+        elif name in self._AUTH_HEADERS and cursor < len(text) and text[cursor] == "=":
             cursor += 1
         elif (
             name in self._TOKEN_HEADERS
