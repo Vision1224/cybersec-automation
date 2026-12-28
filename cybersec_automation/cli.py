@@ -231,8 +231,8 @@ def cmd_classify(args: argparse.Namespace) -> int:
     _require_synthetic(events, args.input)
     redactor = Redactor(_redaction_policy(args))
     profile = _load_profile(args.profile)
+    events = [redactor.redact_event(event)[0] for event in events]
     classified = apply_severity(events, profile)
-    classified = [redactor.redact_event(event)[0] for event in classified]
     _write_event_list(args.out, classified, args.format)
     if not args.quiet:
         counts: Dict[str, int] = {}
@@ -253,6 +253,7 @@ def cmd_detect(args: argparse.Namespace) -> int:
     events = _load_canonical_events(args.input)
     _require_synthetic(events, args.input)
     redactor = Redactor(_redaction_policy(args))
+    events = [redactor.redact_event(event)[0] for event in events]
     rules = _load_rules(args.rules)
     result = detect(
         events,
