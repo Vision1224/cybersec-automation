@@ -28,27 +28,40 @@ normalizer at data you are not authorized to process.
 Redaction is applied during normalization, before artifacts are written.
 
 - Default mode is `mask`; `hash` and `partial` are available.
-- Detected classes: private keys, AWS keys and session tokens, GitHub/Slack tokens,
-  Stripe/OpenAI/Google vendor keys, Slack webhook URLs, JWTs, bearer tokens and HTTP Basic
-  or short Bearer/Token `Authorization` headers; password, passphrase, API-key and secret
-  assignments (text, JSON and YAML), including bare `DB_PASSWORD=…`, `GITHUB_TOKEN=…`,
-  `docker run -e NAME=…`, camelCase/snake_case keys, quoted values and values containing
-  spaces; `set`/`setx`/`export`/`$env:` variables ending in `PASSWORD`, `PASSWD`, `SECRET`,
-  `TOKEN`, `API_KEY`, `PRIVATE_KEY`, `ACCESS_KEY` or `CREDENTIAL`; Windows `net user`
-  and `net use` passwords, `psexec -p`, `ConvertTo-SecureString … -AsPlainText` and
-  `openssl -passout`; `X-Api-Key`-style headers; `Cookie` and `Set-Cookie` header values
-  (including JSON keys, keeping cookie names and `Set-Cookie` attributes); inline
-  passwords in `mysql -p…`, `sshpass -p …`, `curl -u user:password` and container or
-  registry `login` commands (`-p`, `--password`, `--password=`); credentials in database
-  and service URLs (including `redis://:password@host` and passwords containing `/` or
-  `@`), URL query parameters (`token`, `key`, `sig`, `signature`, `code`, `session`,
-  `sid`) and Azure storage connection strings or SAS values (`AccountKey`,
-  `SharedAccessSignature`, `sig`); Luhn-valid card numbers, SSNs, emails and phone numbers.
+- Detected classes: private keys (including truncated PEM blocks and PGP private key
+  blocks), AWS keys and session tokens, GitHub/Slack tokens, Stripe/OpenAI/Google vendor
+  keys, Slack webhook URLs, JWTs, bearer tokens and HTTP Basic credentials (including
+  short and bare `Basic …` values); password, passphrase, API-key and secret assignments
+  (text, JSON and YAML), including bare `DB_PASSWORD=…`, `GITHUB_TOKEN=…`,
+  `docker run -e NAME=…`, camelCase/snake_case keys, quoted values, values containing
+  spaces, YAML block scalars (`password: |` / `password: >`), URL-encoded and
+  form-encoded values (`password%3D…`, `pass=…`), and a 40-character AWS secret after the
+  word `secret` without `=`; `set`/`setx`/`export`/`$env:` variables ending in
+  `PASSWORD`, `PASSWD`, `PASS`, `SECRET`, `TOKEN`, `API_KEY`, `PRIVATE_KEY`,
+  `PRIVATE_KEY_ID`, `ACCESS_KEY` or `CREDENTIAL`; Windows `net user` and `net use`
+  passwords, `psexec -p`, `ConvertTo-SecureString … -AsPlainText`, `openssl -passout`,
+  `echo … | docker login --password-stdin` and `htpasswd -b FILE USER …`;
+  `X-Api-Key`-style headers; `Cookie` and `Set-Cookie` header values (including JSON
+  keys, keeping cookie names and `Set-Cookie` attributes); inline passwords in
+  `mysql -p…`, `sshpass -p …`, `curl -u user:password` and container or registry `login`
+  commands (`-p`, `--password`, `--password=`); Kubernetes secrets in
+  `kubectl create secret --from-literal=KEY=VALUE` and `data:` / `stringData:` entries of
+  YAML with `kind: Secret`; credentials in database and service URLs (including
+  `redis://:password@host` and passwords containing `/` or `@`), URL query parameters
+  (`token`, `key`, `sig`, `signature`, `code`, `session`, `sid`, and vendor-prefixed
+  forms such as `X-Amz-Signature`) and Azure storage connection strings or SAS values
+  (`AccountKey`, `SharedAccessSignature`, `sig`); Luhn-valid card numbers, SSNs, emails
+  and phone numbers.
 - Booleans, small integers, port numbers and status words after a password or query key
-  are left readable, so `secret: false`, `?code=200`, `-p 22` and `password: success` are
-  not treated as secrets.
+  are left readable, and masked passwords do not consume trailing text. For example,
+  `secret: false`, `?code=200`, `-p 22`, `password: success`,
+  `passphrase: none configured`, `password: ******** rest of line`,
+  `session=closed key=disk1` and `GET /login?session=expired&sig=` keep their ordinary
+  text readable.
 - Redaction is pattern based, not a compliance control. It covers the common forms listed
-  above and can miss other credential formats. Review artifacts before sharing them.
+  above and can miss other credential formats. Known limits include homoglyph or fullwidth
+  key names, zero-width characters inside key names, base64-encoded config text, and a key
+  name split across fields. Review artifacts before sharing them.
 - Identity and detection fields (`user`, `src_ip`, `event_type`, `event_id`, process
   names) apply every sensitive pattern. PII values there are replaced with stable
   pseudonyms (`<ID:email:…>`, `<ID:ipv4:…>`) so findings stay actionable and distinct

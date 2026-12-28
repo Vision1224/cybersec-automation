@@ -20,9 +20,22 @@ All notable changes to this project are documented here. The format follows
   `set`/`setx`/`export`/`$env:` variables ending in `PASSWORD`, `PASSWD`, `SECRET`,
   `TOKEN`, `API_KEY`, `PRIVATE_KEY`, `ACCESS_KEY` or `CREDENTIAL`, so those values no
   longer reach events, findings, incidents or reports.
+- Redaction now also covers short and bare `Basic …` credentials, 40-character AWS
+  secrets after the word `secret`, `private_key_id`, truncated PEM and PGP private key
+  blocks, YAML block scalars (`password: |` / `password: >`), URL-encoded and
+  form-encoded passwords (`password%3D…`, `pass=…`), `X-Amz-Signature` and other
+  vendor-prefixed query parameters, `kubectl create secret --from-literal=KEY=VALUE`,
+  `data:` / `stringData:` entries of YAML `kind: Secret`,
+  `echo … | docker login --password-stdin`, and `htpasswd -b FILE USER …`.
 - Booleans, small integers, port numbers and status words after password or query keys are
   no longer redacted, so ordinary text such as `secret: false`, `?code=200`, `-p 22` and
-  `password: success` stays readable.
+  `password: success` stays readable. `passphrase: none configured`,
+  `Login page: --password flag deprecated`, `session=closed key=disk1` and
+  `GET /login?session=expired&sig=` also stay readable, and a masked password such as
+  `password: ******** rest of line` no longer consumes the rest of the line.
+- Known limits are documented in the README and `docs/safety.md`: homoglyph or fullwidth
+  key names, zero-width characters inside key names, base64-encoded config text, and a key
+  name split across fields are not detected.
 - Markdown reports now escape link/image syntax in user-controlled values, matching the
   HTML report's escaping.
 
