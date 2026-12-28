@@ -6,7 +6,8 @@ prints one JSON line: {"t": [t64k, t256k, t1m], "ref": r, "secret_ok": [...]}.
 
 Rules (judge()), each checked per shape:
   - the child exits 0 and prints its JSON line (no crash, no hang past the cap)
-  - timing uses the plain repeated shape; then a copy with three fake secrets
+  - timing uses the plain repeated shape and the same shape ending in keywords
+    (the slower of the two counts); then a copy with three fake secrets
     (start, middle, end) is redacted at each size and none may survive, so a
     redactor that skips long lines fails
   - growth from 64 KiB to 256 KiB and from 256 KiB to 1 MiB must each stay under
@@ -48,9 +49,13 @@ SHAPES = {
     # v4: neighbours of those, so the fix is general
     "digit-colon": "1:", "digit-e": "1e", "hex-prefix": "0x", "minus-digit": "-1",
     "alnum-dot": "a1.", "jwt-dot2": "eyJa.b.", "digit-comma": "1,",
+    # v4 (Dec 28): slow only once the line holds a keyword (cybersec, support)
+    "lt": "<", "lt-slash": "</", "backtick-lt-amp": "`<&", "dot-quote-mysql": ".'mysql -p",
+    "curl-word": "curl ", "query-slash": "#//",
 }
 
 PLANT = " ;; password=KitLongFake{tag}9 ;; "
+KEYWORD_TAIL = " token secret password"
 
 
 def build_line(unit, n):
@@ -59,6 +64,14 @@ def build_line(unit, n):
     third = len(body) // 2
     return (PLANT.format(tag="S") + body[:third] + PLANT.format(tag="M")
             + body[third:] + PLANT.format(tag="E"))
+
+
+def timing_lines(unit, n):
+    """The two lines timed per size: the plain shape, and the shape ending in a
+    keyword, so a redactor that returns early on lines without keywords still has
+    to scan the whole shape. The keyword is last so it cannot swallow the shape."""
+    body = (unit * (n // len(unit) + 1))[:n]
+    return body, body[: n - len(KEYWORD_TAIL)] + KEYWORD_TAIL
 
 
 def reference(s):
@@ -84,14 +97,16 @@ def child(repo, label):
     f = _load_redactor(repo)
     unit = SHAPES[label]
     times, secret_ok = [], []
-    # Time the plain shape: a planted secret could make a redactor treat the rest of
-    # the line as one value and skip the slow part, so timing never uses a plant.
+    # Time the shape without a planted secret: a plant could make a redactor treat the
+    # rest of the line as one value and skip the slow part.
     for n, reps in zip(SIZES, REPS):
-        line = (unit * (n // len(unit) + 1))[:n]
-        best = _timed(f, line)
-        if best <= SIZE_BUDGET_S:
-            for _ in range(reps - 1):
-                best = min(best, _timed(f, line))
+        best = 0.0
+        for line in timing_lines(unit, n):
+            one = _timed(f, line)
+            if one <= SIZE_BUDGET_S:
+                for _ in range(reps - 1):
+                    one = min(one, _timed(f, line))
+            best = max(best, one)
         times.append(best)
         print(json.dumps({"partial": True, "t": times}), flush=True)
         if best > SIZE_BUDGET_S:
