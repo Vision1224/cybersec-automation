@@ -553,6 +553,17 @@ _ANGLE_SPAN = re.compile(r"<[^<>]{0,256}>")
 # Same character classes as the old loops: isalnum() or "._%+-" (local part), and
 # isalnum() or ".-" (domain); [^\W_] is a letter or digit.
 # isalnum() or "_.%-", not running into "%3d" (an encoded "=")
+# .netrc: "machine <host>" or "default", then login/account/password pairs on one line.
+_NETRC_LINE = re.compile(
+    r"[ \t]*(?:machine[ \t]+\S+|default)(?:[ \t]+(?:login|account)[ \t]+\S+)*"
+    r"[ \t]+password[ \t]+(?P<secret>\S+)"
+)
+# .pgpass: host:port:database:user:password, the port a number or "*".
+# The host is "*" or holds a letter, so a time stamp such as 10:30:00:INFO:x is not one.
+_PGPASS_LINE = re.compile(
+    r"(?:\*|[^:\s]{0,254}[A-Za-z][^:\s]{0,254}):(?:[0-9]{1,5}|\*):[^:\s]{1,255}:[^:\s]{1,255}:"
+    r"(?P<secret>[^\s]{1,1024})[ \t]*\r?$"
+)
 _HEREDOC_START = re.compile(
     r"<<-?[ \t]*(?P<q>[\"']?)(?P<marker>[A-Za-z_][A-Za-z0-9_]{0,31})(?P=q)[ \t]*\r?\n"
 )
@@ -2047,9 +2058,39 @@ class Redactor:
             "env_secret_assignment", value
         )
 
-    def _unquoted_value_end(self, text: str, cursor: int, quoted_key: bool) -> int:
+    def _scan_credential_file_line(self, text: str, lower: str, index: int):
+        """One line of a .netrc ("machine h login u password x") or a .pgpass
+        ("host:port:database:user:password") file."""
+        line_end = self._line_end(text, index)
+        if line_end - index > 4096:
+            return None
+        line = text[index:line_end]
+        netrc = _NETRC_LINE.match(line)
+        if netrc is not None:
+            secret = netrc.group("secret")
+            if is_placeholder(secret) or not _is_meaningful_assignment_secret(secret):
+                return None
+            start, stop = netrc.span("secret")
+            return line_end, (
+                line[:start] + self._emit("password_assignment", secret) + line[stop:]
+            )
+        pgpass = _PGPASS_LINE.match(line)
+        if pgpass is not None:
+            secret = pgpass.group("secret")
+            if is_placeholder(secret) or not _is_meaningful_assignment_secret(secret):
+                return None
+            start = pgpass.start("secret")
+            return line_end, line[:start] + self._emit("password_assignment", secret)
+        return None
+
+    def _unquoted_value_end(
+        self, text: str, cursor: int, quoted_key: bool, word_value: bool = False
+    ) -> int:
         """End of an unquoted value: the line end, or inside a printed dict, list or
-        tuple (quoted key) the next ',', ')', ']' or '}', so the container survives."""
+        tuple (quoted key) the next ',', ')', ']' or '}', so the container survives.
+        A command-line property (word_value) ends at the next whitespace."""
+        if word_value:
+            return _HEADER_BARE_VALUE.match(text, cursor).end()
         if quoted_key:
             end = _CONTAINER_VALUE.match(text, cursor).end()
             while end > cursor and text[end - 1] in " \t":
@@ -2057,8 +2098,10 @@ class Redactor:
             return end
         return self._line_end(text, cursor)
 
-    def _scan_assignment(self, text: str, lower: str, index: int):
-        if not self._at_word_start(text, index):
+    def _scan_assignment(
+        self, text: str, lower: str, index: int, force_word: bool = False
+    ):
+        if not force_word and not self._at_word_start(text, index):
             return None
         key_end = self._read_key(text, index)
         if key_end == index:
@@ -2161,7 +2204,7 @@ class Redactor:
             or normalized in {"pwd", "oldpwd"}
         )
         if env_style:
-            value_end = self._unquoted_value_end(text, cursor, quoted_key)
+            value_end = self._unquoted_value_end(text, cursor, quoted_key, force_word)
             value = text[cursor:value_end].strip()
             if not value or is_placeholder(value):
                 return None
@@ -2173,7 +2216,7 @@ class Redactor:
             if normalized == "aws_secret_access_key":
                 name = "aws_secret_key"
         else:
-            value_end = self._unquoted_value_end(text, cursor, quoted_key)
+            value_end = self._unquoted_value_end(text, cursor, quoted_key, force_word)
             value = text[cursor:value_end].strip()
             if not value or is_placeholder(value):
                 return None
@@ -2371,7 +2414,9 @@ class Redactor:
         has_number_pii = any(char.isdigit() for char in text) and any(
             char in text for char in "-. "
         )
-        if not has_keyword and not has_email and not has_number_pii:
+        # A .pgpass line (host:port:db:user:password) may hold no keyword at all.
+        has_colon_fields = text.count(":", 0, 8192) >= 4
+        if not has_keyword and not has_email and not has_number_pii and not has_colon_fields:
             return text, {}
         active = frozenset(pattern.name for pattern in patterns)
         has_private = "private_key" in active
@@ -2477,6 +2522,20 @@ class Redactor:
                     and (text[index + 2].isalnum() or text[index + 2] == "_")
                 ):
                     found = self._scan_long_flag(text, lower, index)
+                if (
+                    found is None
+                    and at_word
+                    and "password_assignment" in active
+                    and lower.startswith("-d", index)
+                    and index + 2 < length
+                    and text[index + 2].isalpha()
+                ):
+                    # Java system property: -Djavax.net.ssl.keyStorePassword=...
+                    inner = self._scan_assignment(
+                        text, lower, index + 2, force_word=True
+                    )
+                    if inner is not None:
+                        found = inner[0], text[index : index + 2] + inner[1]
             elif ch in "?&#":
                 if (
                     ch == "&"
@@ -2542,6 +2601,13 @@ class Redactor:
                     if found is not None and len(found) == 3:
                         pending = found[2]
                         found = found[:2]
+            if (
+                found is None
+                and "password_assignment" in active
+                and (index == 0 or text[index - 1] == "\n")
+                and (ch.isalnum() or ch in "*[")
+            ):
+                found = self._scan_credential_file_line(text, lower, index)
             if (
                 found is None
                 and has_yaml
