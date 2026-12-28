@@ -249,24 +249,27 @@ Redaction runs during normalization, before anything is written or reported.
 
 Detected forms include:
 
-- private keys (including truncated PEM blocks, PGP private key blocks and
-  case-insensitive or unusual headers such as `-----begin EC private key-----`), AWS keys
-  and session tokens, GitHub/Slack tokens, Stripe/OpenAI/Google vendor keys, Slack webhook
-  URLs, JWTs, bearer tokens and every `Authorization` / `Proxy-Authorization` scheme
-  (Basic, Bearer, Token, Digest, Negotiate, NTLM, ApiKey, AWS4-HMAC-SHA256), including
-  short values, non-base64 `Authorization: Basic` values and bare `Basic …` values such as
-  `curl -H 'Basic …'`;
+- private keys (including truncated PEM blocks, PGP private key blocks, case-insensitive
+  or unusual headers such as `-----begin EC private key-----`, and PuTTY key files with
+  `Private-Lines:`), AWS keys and session tokens, GitHub/GitLab/Slack tokens, Stripe,
+  OpenAI and Google vendor keys, Slack webhook URLs, JWTs, bearer tokens (including bare
+  `Bearer …` values without an `Authorization` header) and every `Authorization` /
+  `Proxy-Authorization` scheme (Basic, Bearer, Token, Digest, Negotiate, NTLM, ApiKey,
+  AWS4-HMAC-SHA256), including short values, non-base64 `Authorization: Basic` values and
+  bare `Basic …` values such as `curl -H 'Basic …'`;
 - password, passphrase, API-key and secret assignments, including bare environment-style
-  names such as `DB_PASSWORD=…`, `GITHUB_TOKEN=…`, `docker run -e NAME=…`, JSON/YAML keys
-  whose names end in `PASSWORD`, `PASSWD`, `PASS`, `SECRET`, `TOKEN`, `API_KEY`,
-  `PRIVATE_KEY`, `PRIVATE_KEY_ID`, `ACCESS_KEY` or `CREDENTIAL` (any case, camelCase or
-  snake_case), prefixed and suffixed names such as `SECRET_KEY_BASE`, `API_KEY_2` and
-  `X_SECRET`, quoted values and values containing spaces, YAML block scalars
-  (`password: |` / `password: >`), YAML multi-line values, list items and anchors,
-  JSON values under secret keys that are numbers, lists or nested objects,
-  URL-encoded and form-encoded values (`password%3D…`, `pass=…`), long flags
-  (`--password=…`, `--token …`), and Windows `net user <name> <password> /add` and
-  `net use <share> <password> /user:<name>` commands;
+  names such as `DB_PASSWORD=…`, `SECRETS=…`, `AUTH=…`, `GITHUB_TOKEN=…`,
+  `docker run -e NAME=…`, JSON/YAML keys whose names end in `PASSWORD`, `PASSWD`, `PASS`,
+  `SECRET`, `TOKEN`, `API_KEY`, `PRIVATE_KEY`, `PRIVATE_KEY_ID`, `ACCESS_KEY`,
+  `CREDENTIAL`, `PASSCODE` or `PIN` (any case, camelCase, snake_case or plural), prefixed
+  and suffixed names such as `SECRET_KEY_BASE`, `API_KEY_2` and `X_SECRET`, quoted values
+  and values containing spaces, YAML block scalars (`password: |` / `password: >`), YAML
+  multi-line values, nested YAML blocks, list items and anchors, JSON documents with
+  escaped quotes, JSON values under secret keys that are numbers, arrays, lists or nested
+  objects, URL-encoded and form-encoded values (`password%3D…`, `pass=…`,
+  `pass%77ord=…`), long flags (`--password=…`, `--http-password=…`, `--token …`), and
+  Windows `net user <name> <password> /add` and `net use <share> <password> /user:<name>`
+  commands;
 - a 40-or-more-character AWS-style base64 secret after `secret` or `secret key`, even
   without an `=` sign;
 - short `Authorization: Bearer …` / `Authorization: Token …` values and `X-Api-Key`-style
@@ -281,12 +284,13 @@ Detected forms include:
   `--password`, `--password=`);
 - Kubernetes secrets in `kubectl create secret --from-literal=KEY=VALUE` and in the
   `data:` / `stringData:` entries of YAML with `kind: Secret`;
-- credentials in database and service URLs (including `redis://:password@host` and
-  passwords containing `/` or `@`), URL query parameters (`token`, `key`, `sig`,
-  `signature`, `code`, `session`, `sid`, and vendor-prefixed forms such as
-  `X-Amz-Signature`; a bare `key=` is redacted only when its value looks secret-like), and
-  Azure storage connection strings or SAS values (`AccountKey`, `SharedAccessSignature`,
-  `sig`);
+- credentials in database and service URLs (including `redis://:password@host`,
+  scheme-less `//user:password@host`, passwords containing `/`, `@` or spaces),
+  URL query parameters (`token`, `key`, `sig`, `signature`, `code`, `session`, `sid`,
+  `auth`, `ticket`, `SAMLResponse`, `access_token`, `refresh_token`, and vendor-prefixed
+  forms such as `X-Amz-Signature`; a bare `key=` is redacted only when its value looks
+  secret-like), URL fragments such as `#access_token=…`, and Azure storage connection
+  strings or SAS values (`AccountKey`, `SharedAccessSignature`, `sig`);
 - credit cards (Luhn-validated), SSNs, emails and phone numbers. IP redaction is opt-in
   (`--redact-ips`).
 
@@ -295,14 +299,16 @@ left readable, and masked passwords do not consume trailing text. For example,
 `secret: false`, `?code=200`, `-p 22`, `password: success`,
 `passphrase: none configured`, `password: ******** rest of line`, `session=closed key=disk1`,
 `GET /login?session=expired&sig=`, `Pass: 3 tests`, `Secret: the meeting moved`,
-`Password: must be 12 characters`, `sort_key`, `cache_key`, `public_key`, `TURKEY` and
+`Password: must be 12 characters`, `credential: none`, `credential: expired`,
+`credential: false`, `auth: none`, `sort_key`, `cache_key`, `public_key`, `TURKEY` and
 `GET /search?key=page` keep their ordinary text readable. Numeric values under an actual
 secret key (for example `password=1234`) are still redacted.
 
 Redaction is **pattern based**. It recognizes the common forms above, but it is not a
 compliance control and can miss other credential formats. Review the artifacts before
-sharing them. The pattern set is written to stay linear on long unbroken input, so a
-single large event cannot stall the pipeline.
+sharing them. The pattern set is written to stay linear on long unbroken input, including
+alternating runs such as `a-`, `a.`, `a_`, `a/`, `a=` and `a:` repeated to 100,000
+characters, so a single large event cannot stall the pipeline.
 
 Known limits: homoglyph or fullwidth key names, zero-width characters inside key names,
 base64-encoded config text, and a key name split across fields are not detected. These

@@ -59,17 +59,29 @@ Redaction is applied during normalization, before artifacts are written.
   secret-like) and Azure storage connection strings or SAS values (`AccountKey`,
   `SharedAccessSignature`, `sig`); Luhn-valid card numbers, SSNs, emails and phone
   numbers.
+- Also covered: GitLab `glpat-` tokens, PuTTY key files with `Private-Lines:`, bare
+  `Bearer …` values without an `Authorization` header, non-base64 `Basic` values in a
+  header context, JSON documents (including escaped quotes, arrays under secret keys, and
+  `pin` / `passcode` / `auth` keys), nested YAML blocks, plain YAML multi-line scalars and
+  list items, `SECRETS` / `AUTH` environment names, env values containing `,`, `;`, `&`
+  or `}`, query keys `auth`, `ticket` and `SAMLResponse`, URL fragments such as
+  `#access_token=`, percent-encoded key names such as `pass%77ord`, scheme-less URL
+  userinfo such as `//user:password@host`, and URL passwords containing spaces.
+- Python values under secret keys are handled as well: lists, tuples, numbers (including
+  PINs) and bytes are replaced with the same placeholder instead of being passed through.
 - Booleans, small integers, port numbers and status words after a password or query key
   are left readable, and masked passwords do not consume trailing text. For example,
   `secret: false`, `?code=200`, `-p 22`, `password: success`,
   `passphrase: none configured`, `password: ******** rest of line`,
   `session=closed key=disk1`, `GET /login?session=expired&sig=`, `Pass: 3 tests`,
-  `Secret: the meeting moved`, `Password: must be 12 characters`, `sort_key`,
-  `cache_key`, `public_key`, `TURKEY` and `GET /search?key=page` keep their ordinary
-  text readable. Numeric values under an actual secret key (for example
-  `password=1234`) are still redacted.
-- Patterns are written to stay linear on long unbroken input; a single large event
-  cannot stall normalization, dedupe or reporting.
+  `Secret: the meeting moved`, `Password: must be 12 characters`, `credential: none`,
+  `credential: expired`, `credential: false`, `auth: none`, `sort_key`, `cache_key`,
+  `public_key`, `TURKEY` and `GET /search?key=page` keep their ordinary text readable.
+  Numeric values under an actual secret key (for example `password=1234`) are still
+  redacted.
+- Patterns are written to stay linear on long unbroken input, including alternating runs
+  such as `a-`, `a.`, `a_`, `a/`, `a=` and `a:` repeated to 100,000 characters; a single
+  large event cannot stall normalization, dedupe or reporting.
 - Redaction is pattern based, not a compliance control. It covers the common forms listed
   above and can miss other credential formats. Known limits include homoglyph or fullwidth
   key names, zero-width characters inside key names, base64-encoded config text, and a key
