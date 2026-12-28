@@ -12,6 +12,8 @@ Three modes are supported:
 from __future__ import annotations
 
 import base64
+import bisect
+import functools
 import hashlib
 import ipaddress
 import json
@@ -408,7 +410,10 @@ _NON_SECRET_IDENTIFIER_KEYS = frozenset(
 )
 
 
+@functools.lru_cache(maxsize=8192)
 def _is_secret_key(key: str) -> bool:
+    # Pure function of the key; cached because logs repeat the same keys, and a long
+    # line can hold hundreds of thousands of them.
     normalized = unquote(key).strip().strip("\"'").strip().lower()
     if not normalized:
         return False
@@ -527,6 +532,37 @@ def _url_secret_context(match: "re.Match[str]") -> bool:
     if match.groupdict().get("key", "").lower() == "key":
         return _looks_like_secret_value(match.group("secret"))
     return True
+
+
+
+# Longest run each PII scan reads from one start. A run longer than this cannot be a
+# phone number, card number or address, so the scan gives up instead of reading to the
+# end of the line from every digit (which made "1.1.1..." lines O(n^2)). Each run is
+# matched by a bounded character class, so one start costs at most maximum + 1 steps.
+_PHONE_MAX = 40
+_PHONE_RUN = re.compile(r"[0-9\-. ()+]{1,%d}" % (_PHONE_MAX + 1))
+_CARD_MAX = 40
+_CARD_RUN = re.compile(r"[0-9 \-]{1,%d}" % (_CARD_MAX + 1))
+_IPV4_MAX = 15
+_IPV4_RUN = re.compile(r"[0-9.]{1,%d}" % (_IPV4_MAX + 1))
+_IPV6_MAX = 45
+_IPV6_RUN = re.compile(r"[0-9a-fA-F:]{1,%d}" % (_IPV6_MAX + 1))
+# At least four digits within the next 32 characters of phone/card punctuation.
+_QUERY_KEY = re.compile(r"[^= \t\r\n&?#]*")
+_SSN_RE = re.compile(r"\d{3}-\d{2}-\d{4}")
+_FOUR_DIGITS = re.compile(r"(?:[\-. ()+]*[0-9]){4}")
+
+
+def _bounded_run(text: str, index: int, run: "re.Pattern[str]", maximum: int) -> int:
+    """End of the run that run matches at index, or -1 if it is longer than maximum."""
+    match = run.match(text, index)
+    if match is None:
+        return index
+    end = match.end()
+    if end - index > maximum:
+        return -1
+    return end
+
 
 
 def _luhn(candidate: str) -> bool:
@@ -777,12 +813,29 @@ class Redactor:
             end += 1
         return end
 
-    @classmethod
-    def _read_token(cls, text: str, index: int, extra: str = "") -> int:
+    def _read_token(self, text: str, index: int, extra: str = "") -> int:
+        # Every position inside one run of token characters ends at the same place, so
+        # remember the last run per character set. Without this, a line such as
+        # "eyJa.eyJa.eyJa..." rescans the rest of the run from every start: O(n^2).
+        cache = self.__dict__.setdefault("_token_run_cache", {})
+        hit = cache.get(extra)
+        if hit is not None and hit[0] is text and hit[1] <= index < hit[2]:
+            return hit[2]
+        allowed = "_" + extra
         end = index
-        while end < len(text) and (text[end].isalnum() or text[end] in "_" + extra):
+        while end < len(text) and (text[end].isalnum() or text[end] in allowed):
             end += 1
+        cache[extra] = (text, index, end)
         return end
+
+    def _run_dots(self, text: str, start: int, end: int) -> List[int]:
+        """Positions of '.' in text[start:end], computed once per token run."""
+        hit = self.__dict__.get("_jwt_dot_cache")
+        if hit is not None and hit[0] is text and hit[1] <= start and end == hit[2]:
+            return hit[3]
+        dots = [i for i in range(start, end) if text[i] == "."]
+        self.__dict__["_jwt_dot_cache"] = (text, start, end, dots)
+        return dots
 
     @classmethod
     def _read_value(cls, text: str, index: int) -> int:
@@ -903,21 +956,24 @@ class Redactor:
         for prefix, name, minimum, extra in candidates:
             if not lower.startswith(prefix, index):
                 continue
-            end = self._read_token(text, index + len(prefix), extra)
-            body = text[index + len(prefix) : end]
-            if len(body) < minimum:
+            body_start = index + len(prefix)
+            end = self._read_token(text, body_start, extra)
+            if end - body_start < minimum:
                 continue
             if name == "aws_access_key" and not all(
-                c.isupper() or c.isdigit() for c in body
+                text[i].isupper() or text[i].isdigit() for i in range(body_start, end)
             ):
                 continue
             return end, self._emit(name, text[index:end])
         if lower.startswith("eyj", index):
             end = self._read_token(text, index, ".-")
-            token = text[index:end]
-            parts = token.split(".")
-            if len(parts) == 3 and all(len(part) >= 5 for part in parts):
-                return end, self._emit("jwt", token)
+            dots = self._run_dots(text, index, end)
+            first = bisect.bisect_left(dots, index)
+            inside = dots[first : first + 3]
+            if len(inside) == 2:
+                d1, d2 = inside
+                if d1 - index >= 5 and d2 - d1 - 1 >= 5 and end - d2 - 1 >= 5:
+                    return end, self._emit("jwt", text[index:end])
         if lower.startswith("https://hooks.slack.com/services/", index):
             end = index
             while end < len(text) and text[end] not in " \t\r\n\"')>":
@@ -1093,16 +1149,15 @@ class Redactor:
                 output.append(char)
                 cursor += 1
                 continue
-            equals = text.find("=", cursor + 1)
-            if equals < 0:
+            # The key runs to the next delimiter; only a "=" there makes a parameter.
+            # Searching the whole rest of the text for "=" from every "?&#" made
+            # lines like "#//#//..." O(n^2).
+            equals = _QUERY_KEY.match(text, cursor + 1).end()
+            if equals >= length or text[equals] != "=":
                 output.append(char)
                 cursor += 1
                 continue
             key = text[cursor + 1 : equals]
-            if any(c in key for c in " \t\r\n&?#"):
-                output.append(char)
-                cursor += 1
-                continue
             value_end = equals + 1
             if value_end < length and text[value_end] == "<":
                 close = text.find(">", value_end)
@@ -1520,6 +1575,17 @@ class Redactor:
             return line, Counter()
         return self._replace_line_span(line, spans)
 
+    def _line_end(self, text: str, index: int) -> int:
+        """Index of the newline ending the line at index (or len(text)), cached per line."""
+        memo = self.__dict__.get("_line_end_memo")
+        if memo is not None and memo[0] is text and memo[1] <= index <= memo[2]:
+            return memo[2]
+        end = text.find("\n", index)
+        if end < 0:
+            end = len(text)
+        self.__dict__["_line_end_memo"] = (text, index, end)
+        return end
+
     def _scan_command(self, text: str, lower: str, index: int):
         if not self._at_word_start(text, index):
             return None
@@ -1532,12 +1598,20 @@ class Redactor:
         word = lower[index:end_word].replace("-", "")
         if word not in self._COMMANDS:
             return None
-        line_end = text.find("\n", index)
-        if line_end < 0:
-            line_end = len(text)
+        line_end = self._line_end(text, index)
+        # If this command word already left the rest of this line unchanged from an
+        # earlier start, a later start of the same word only sees a suffix of the same
+        # arguments, so skip it. Without this, "curl curl curl ..." is O(n^2).
+        memo = self.__dict__.get("_command_unchanged")
+        if memo is not None and memo[0] is text and index < memo[1] and word in memo[2]:
+            return None
         line = text[index:line_end]
         replacement, counts = self._redact_command_line(line, word)
         if replacement == line:
+            if memo is None or memo[0] is not text or memo[1] != line_end:
+                memo = (text, line_end, set())
+                self.__dict__["_command_unchanged"] = memo
+            memo[2].add(word)
             return None
         return line_end, replacement, counts
 
@@ -1764,10 +1838,10 @@ class Redactor:
         if key_end == index:
             return None
         key = text[index:key_end]
+        if not _is_secret_key(key):
+            return None
         normalized = unquote(key).strip().strip("\"'").lower()
         if normalized in {"authorization", "proxy-authorization"}:
-            return None
-        if not _is_secret_key(key):
             return None
         cursor = key_end
         while cursor < len(text) and text[cursor] in " \t":
@@ -1903,7 +1977,8 @@ class Redactor:
                     cursor += 1
                 if cursor < limit and cursor < len(text) and text[cursor] == "@":
                     end = cursor + 1
-                    while end < len(text) and (
+                    domain_limit = min(len(text), end + 255)
+                    while end < domain_limit and (
                         text[end].isalnum() or text[end] in ".-"
                     ):
                         end += 1
@@ -1914,54 +1989,35 @@ class Redactor:
                         return index, end, self._emit("email", candidate, stable=stable)
         if char.isdigit() and index > 0 and text[index - 1].isdigit():
             return None
-        if char.isdigit():
-            probe = index
-            digits = 0
-            limit = min(len(text), index + 32)
-            while probe < limit and (
-                text[probe].isdigit() or text[probe] in "-. ()+"
-            ):
-                if text[probe].isdigit():
-                    digits += 1
-                probe += 1
-            if digits < 4:
-                return None
+        # _apply calls this for a digit only after _FOUR_DIGITS matched at index.
         if char.isdigit() and "ssn" in active and index + 11 <= len(text):
             candidate = text[index : index + 11]
-            if re.fullmatch(r"\d{3}-\d{2}-\d{4}", candidate):
+            if _SSN_RE.fullmatch(candidate):
                 return index, index + 11, self._emit("ssn", candidate)
         if char.isdigit() and "phone" in active:
-            end = index
-            while end < len(text) and (text[end].isdigit() or text[end] in "-. ()+"):
-                end += 1
+            end = _bounded_run(text, index, _PHONE_RUN, _PHONE_MAX)
+            if end < 0:
+                end = index
             candidate = text[index:end]
-            digits = "".join(c for c in candidate if c.isdigit())
-            if candidate.count(".") < 3 and len(digits) in {10, 11} and any(
+            digits = sum(map(str.isdigit, candidate))
+            if candidate.count(".") < 3 and digits in {10, 11} and any(
                 c in "-. " for c in candidate
             ):
                 return index, end, self._emit("phone", candidate)
         if char.isdigit() and "credit_card" in active:
-            end = index
-            while end < len(text) and (text[end].isdigit() or text[end] in " -"):
-                end += 1
-            candidate = text[index:end].strip()
-            if _luhn(candidate):
+            end = _bounded_run(text, index, _CARD_RUN, _CARD_MAX)
+            candidate = text[index:end].strip() if end > 0 else ""
+            if len(candidate) >= 12 and _luhn(candidate):
                 return index, end, self._emit("credit_card", candidate)
         if char.isdigit() and "ipv4" in active:
-            end = index
-            while end < len(text) and (text[end].isdigit() or text[end] == "."):
-                end += 1
-            candidate = text[index:end]
-            if _is_ipv4(candidate):
+            end = _bounded_run(text, index, _IPV4_RUN, _IPV4_MAX)
+            candidate = text[index:end] if end > 0 else ""
+            if candidate and "." in candidate and _is_ipv4(candidate):
                 return index, end, self._emit("ipv4", candidate, stable=stable)
         if char in "0123456789abcdefABCDEF:" and "ipv6" in active:
-            end = index
-            while end < len(text) and (
-                text[end].isdigit() or text[end] in "abcdefABCDEF:"
-            ):
-                end += 1
-            candidate = text[index:end]
-            if _is_ipv6(candidate):
+            end = _bounded_run(text, index, _IPV6_RUN, _IPV6_MAX)
+            candidate = text[index:end] if end > 0 else ""
+            if candidate and ":" in candidate and _is_ipv6(candidate):
                 return index, end, self._emit("ipv6", candidate, stable=stable)
         return None
 
@@ -2208,7 +2264,8 @@ class Redactor:
                     found = self._scan_url(text, lower, index)
                 if found is None and at_word and has_env and ch in "sSeE":
                     found = self._scan_env_command(text, lower, index)
-                if found is None and at_word and has_commands:
+                if found is None and at_word and has_commands and not ch.isdigit():
+                    # No command word starts with a digit.
                     found = self._scan_command(text, lower, index)
                     if found is not None and len(found) == 3:
                         pending = found[2]
@@ -2232,17 +2289,12 @@ class Redactor:
             if found is None and has_pii and ch.isalnum():
                 pii_trigger = False
                 if ch.isdigit():
-                    probe = index
-                    digits = 0
-                    limit = min(length, index + 32)
-                    while probe < limit and (
-                        text[probe].isdigit() or text[probe] in "-. ()+"
-                    ):
-                        if text[probe].isdigit():
-                            digits += 1
-                        probe += 1
-                    pii_trigger = digits >= 4
-                elif at_word and "@" in text[index : index + 256]:
+                    # Same test as before (four digits within 32 characters of phone
+                    # punctuation), done by one bounded regex match in C.
+                    pii_trigger = (
+                        _FOUR_DIGITS.match(text, index, index + 32) is not None
+                    )
+                elif at_word and text.find("@", index, index + 256) >= 0:
                     pii_trigger = True
                 elif has_ipv6 and ch in "0123456789abcdefABCDEF":
                     pii_trigger = True

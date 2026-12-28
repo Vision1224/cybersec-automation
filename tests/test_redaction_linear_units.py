@@ -19,6 +19,10 @@ UNITS = (
     "key: ", "X-Api-Key=", "X-Auth-Token=", "Api-Key=", "token%3D",
     "u:p@", "&x=", '{"a":', '="', "set PGPASSWORD=", "mysql -p",
     "sshpass -p ", "Authorization: Basic ", "curl -u bob:",
+    # quadratic before this fix: digit runs (phone, card, IP scans), JWT runs,
+    # repeated command words, and query markers with no "="
+    "1.", "1-", "+1 ", "1 ", "1.2.", "10.0.", "eyJa.", "eyJ-",
+    "curl ", "mysql ", "kubectl ", "#//", "?//",
 )
 
 
