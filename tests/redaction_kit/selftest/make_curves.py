@@ -1,7 +1,10 @@
 """Kit v4 self-test: copies of a real support-engineer-toolkit checkout with an extra
 delay added on EVERY call (no size threshold), so the time curve is exact at all
 three sizes. Fake values only. Usage: python3 make_curves.py <support-repo> <out-dir>"""
-import os, shutil, sys
+import os
+import shutil
+import sys
+
 real, out = sys.argv[1], sys.argv[2]
 CURVES = {
     "linear_slow_1_2s": "time.sleep(1.2 * x)",                 # linear, should PASS
