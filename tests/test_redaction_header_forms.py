@@ -1,0 +1,53 @@
+"""Credential headers in less common forms. Fake values only."""
+
+from __future__ import annotations
+
+import pytest
+from cybersec_automation.redact import RedactionPolicy, Redactor
+
+HIDDEN = [
+    ("header X-Auth-Token FakeHa9value sent", "FakeHa9value"),
+    ("Ocp-Apim-Subscription-Key: FakeHa13value", "FakeHa13value"),
+    ("X-Api-Key%3A%20FakeHa15value", "FakeHa15value"),
+    ("Authorization: Bearer: FakeAa2Token12345", "FakeAa2Token12345"),
+    ('authorization: "Bearer FakeAa4Token12345"', "FakeAa4Token12345"),
+    ("Authorization: HOBA result=FakeAa6", "FakeAa6"),
+    ("x-api-key:FakeHa2value", "FakeHa2value"),
+    ("X-Goog-Api-Key: FakeGoog12345", "FakeGoog12345"),
+]
+
+UNCHANGED = [
+    "X-Auth-Token header missing",
+    "X-Api-Key header is required",
+    "Authorization: required for /admin",
+    "Authorization: Basic realm required",
+]
+
+
+def _redact(text: str) -> str:
+    return Redactor(RedactionPolicy.default(), salt="t").redact_text(text)[0]
+
+
+@pytest.mark.parametrize(("text", "secret"), HIDDEN, ids=[t for t, _ in HIDDEN])
+def test_header_secret_is_hidden(text, secret):
+    out = _redact(text)
+    assert secret not in out
+    assert _redact(out) == out
+
+
+@pytest.mark.parametrize("text", UNCHANGED)
+def test_header_harmless_is_kept(text):
+    assert _redact(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'curl -H "X-Api-Key: FakeHa6value" https://h.example',
+        "curl -H 'Authorization: Bearer FakeTok12345' https://h.example",
+    ],
+)
+def test_quoted_header_keeps_the_rest_of_the_command(text):
+    out = _redact(text)
+    assert "Fake" not in out
+    assert out.endswith(text[-len("' https://h.example"):])

@@ -553,6 +553,7 @@ _ANGLE_SPAN = re.compile(r"<[^<>]{0,256}>")
 # Same character classes as the old loops: isalnum() or "._%+-" (local part), and
 # isalnum() or ".-" (domain); [^\W_] is a letter or digit.
 # isalnum() or "_.%-", not running into "%3d" (an encoded "=")
+_HEADER_BARE_VALUE = re.compile(r"[^\s\"',;]{0,4096}")
 _KEY_RUN = re.compile(r"(?:(?!%3[dD])[\w.%\-])*")
 # isalnum() or "-_"
 _HEADER_NAME_RUN = re.compile(r"[\w\-]*")
@@ -736,6 +737,28 @@ class Redactor:
             "private-token",
             "cookie",
             "set-cookie",
+            "ocp-apim-subscription-key",
+            "x-functions-key",
+            "x-goog-api-key",
+            "api-key",
+            "apikey",
+            "x-access-token",
+        }
+    )
+    _HEADER_FIRST_LETTERS = frozenset(name[0] for name in _HEADER_NAMES)
+    # Headers whose whole value is the credential (no scheme word).
+    _TOKEN_HEADERS = frozenset(
+        {
+            "x-api-key",
+            "x-auth-token",
+            "x-amz-security-token",
+            "private-token",
+            "ocp-apim-subscription-key",
+            "x-functions-key",
+            "x-goog-api-key",
+            "api-key",
+            "apikey",
+            "x-access-token",
         }
     )
     _AUTH_SCHEMES = frozenset(
@@ -749,6 +772,16 @@ class Redactor:
             "sso-key",
             "aws4-hmac-sha256",
             "basic",
+            # other registered schemes (IANA HTTP Authentication Scheme Registry)
+            "hoba",
+            "mutual",
+            "scram-sha-1",
+            "scram-sha-256",
+            "vapid",
+            "dpop",
+            "gnap",
+            "privatetoken",
+            "concealed",
         }
     )
     _COMMANDS = frozenset(
@@ -1088,7 +1121,7 @@ class Redactor:
         if not body:
             return value, 0
         first, _, rest = body.partition(" ")
-        scheme = first.lower()
+        scheme = first.lower().rstrip(":")
         if scheme == "basic":
             token = rest.strip()
             if not token or " " in token:
@@ -1139,20 +1172,52 @@ class Redactor:
         cursor = name_end
         while cursor < len(text) and text[cursor] in " \t":
             cursor += 1
-        if cursor >= len(text) or text[cursor] != ":":
+        if lower.startswith("%3a", cursor):
+            # URL-encoded "Name%3A%20value"
+            cursor += 3
+            while lower.startswith("%20", cursor):
+                cursor += 3
+        elif cursor < len(text) and text[cursor] == ":":
+            cursor += 1
+        elif (
+            name in self._TOKEN_HEADERS
+            and cursor > name_end
+            and _looks_like_secret_value(_HEADER_BARE_VALUE.match(text, cursor).group(0))
+        ):
+            # "header X-Auth-Token <value> sent": no colon, but a credential-shaped word.
+            value_end = _HEADER_BARE_VALUE.match(text, cursor).end()
+            return value_end, text[index:cursor] + self._emit(
+                "authorization_header", text[cursor:value_end]
+            )
+        else:
             return None
-        cursor += 1
         while cursor < len(text) and text[cursor] in " \t":
             cursor += 1
-        line_end = text.find("\n", cursor)
-        if line_end < 0:
-            line_end = len(text)
+        line_end = self._line_end(text, cursor)
+        # Inside a quoted argument (curl -H "X-Api-Key: x" https://h) the value ends at
+        # the closing quote, so the quote and the rest of the command are kept.
+        opener = text[index - 1] if index > 0 else ""
+        if opener and opener in "\"'":
+            closing = text.find(opener, cursor, line_end)
+            if closing >= 0:
+                line_end = closing
         value = text[cursor:line_end]
+        # A quoted value: authorization: "Bearer x"
+        inner_quote = value[:1] if value[:1] and value[:1] in "\"'" else ""
+        if inner_quote:
+            closing = value.find(inner_quote, 1)
+            if closing > 0:
+                replacement, found = self._header_value(name, value[1:closing])
+                if found:
+                    return cursor + closing + 1, (
+                        text[index:cursor] + inner_quote + replacement + inner_quote
+                    )
+                return cursor + closing + 1, text[index : cursor + closing + 1]
         folded_header = not value.strip()
         if value.strip():
             parts = value.strip().split()
             folded_header = len(parts) == 1 and parts[0].lower() in self._AUTH_SCHEMES
-        if folded_header and line_end < len(text):
+        if folded_header and line_end < len(text) and text[line_end] == "\n":
             next_start = line_end + 1
             next_end = text.find("\n", next_start)
             if next_end < 0:
@@ -1172,17 +1237,20 @@ class Redactor:
                 self._last_counts = Counter({"cookie_header": found})
                 return line_end, text[index:cursor] + replacement
             return line_end, text[index:line_end]
-        if name in {"x-api-key", "x-auth-token", "x-amz-security-token", "private-token"}:
-            token = value.strip()
-            if token and not is_placeholder(token):
-                return line_end, text[index:cursor] + self._emit(
-                    "authorization_header", token
-                )
-            return line_end, text[index:line_end]
-        replacement, found = self._authorization_value(value)
+        replacement, found = self._header_value(name, value)
         if found:
             return line_end, text[index:cursor] + replacement
         return line_end, text[index:line_end]
+
+    def _header_value(self, name: str, value: str) -> Tuple[str, int]:
+        if name in self._TOKEN_HEADERS:
+            token = value.strip()
+            if token and not is_placeholder(token):
+                leading = value[: len(value) - len(value.lstrip())]
+                trailing = value[len(value.rstrip()) :]
+                return leading + self._emit("authorization_header", token) + trailing, 1
+            return value, 0
+        return self._authorization_value(value)
 
     def _query_key_is_secret(self, key: str) -> bool:
         normalized = unquote(key).strip().strip("\"'").lower()
@@ -2135,6 +2203,10 @@ class Redactor:
                 "auth-token",
                 "x-api",
                 "x-auth",
+                "subscription-key",
+                "functions-key",
+                "x-goog",
+                "x-access",
                 "authorization",
                 "cookie",
                 "bearer",
@@ -2335,7 +2407,7 @@ class Redactor:
                     found is None
                     and at_word
                     and has_header
-                    and text.find(":", index, index + 64) >= 0
+                    and lower[index] in self._HEADER_FIRST_LETTERS
                 ):
                     found = self._scan_header(text, lower, index)
                     if found is not None:
