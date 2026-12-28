@@ -592,6 +592,27 @@ _SSN_RE = re.compile(r"\d{3}-\d{2}-\d{4}")
 _FOUR_DIGITS = re.compile(r"(?:[\-. ()+]*[0-9]){4}")
 
 
+def _closing_quote(text: str, start: int, quote: str) -> int:
+    """Index of the quote that closes a string opened just before start; -1 if none.
+
+    A quote after an odd number of backslashes is escaped ('it\\'s' as Python prints
+    it) and does not close the string. If no unescaped quote follows, the first quote
+    closes it, so a value that ends in a backslash ("C:\\dir\\") is still read. Each
+    backslash is looked at once, so this stays linear."""
+    first = text.find(quote, start)
+    pos = first
+    while pos >= 0:
+        slashes = 0
+        back = pos - 1
+        while back >= start and text[back] == "\\":
+            slashes += 1
+            back -= 1
+        if slashes % 2 == 0:
+            return pos
+        pos = text.find(quote, pos + 1)
+    return first
+
+
 def _bounded_run(text: str, index: int, run: "re.Pattern[str]", maximum: int) -> int:
     """End of the run that run matches at index, or -1 if it is longer than maximum."""
     match = run.match(text, index)
@@ -1520,7 +1541,7 @@ class Redactor:
             return None
         if cursor < len(text) and text[cursor] in "\"'":
             quote = text[cursor]
-            close = text.find(quote, cursor + 1)
+            close = _closing_quote(text, cursor + 1, quote)
             if close < 0:
                 return None
             value = text[cursor + 1 : close]
@@ -2040,7 +2061,7 @@ class Redactor:
             return None
         if text[cursor] in "\"'":
             quote = text[cursor]
-            close = text.find(quote, cursor + 1)
+            close = _closing_quote(text, cursor + 1, quote)
             if close < 0:
                 return None
             value = text[cursor + 1 : close]
@@ -2218,7 +2239,7 @@ class Redactor:
             )
         if text[cursor] in "\"'":
             quote = text[cursor]
-            close = text.find(quote, cursor + 1)
+            close = _closing_quote(text, cursor + 1, quote)
             if close < 0:
                 return None
             value = text[cursor + 1 : close]
