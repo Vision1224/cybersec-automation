@@ -247,10 +247,23 @@ Redaction runs during normalization, before anything is written or reported.
 | `hash` | `<HASH:email:9f2c…>` (salted SHA-256) |
 | `partial` | `a***@example.com`, `***1111` |
 
-Detected: private keys, AWS keys, GitHub/Slack tokens, JWTs, bearer tokens, password/API-key
-assignments (including JSON key/value pairs), database URLs with credentials, credit cards
-(Luhn-validated), SSNs, emails and phone numbers. IP redaction is opt-in
-(`--redact-ips`).
+Detected forms include:
+
+- private keys, AWS keys, GitHub/Slack tokens, JWTs, bearer tokens and HTTP Basic
+  `Authorization` headers;
+- password, passphrase, API-key and secret assignments, including JSON key/value pairs,
+  `set`/`setx`/`export`/`$env:` variables whose names end in `PASSWORD`, `PASSWD`, `SECRET`,
+  `TOKEN` or `KEY`, and Windows `net user <name> <password> /add` commands;
+- inline passwords in `mysql -p…`, `sshpass -p …` and `curl -u user:password` commands;
+- credentials in database URLs, URL query parameters (`token`, `key`, `sig`, `signature`,
+  `code`, `session`, `sid`) and Azure storage connection strings or SAS values
+  (`AccountKey`, `SharedAccessSignature`, `sig`);
+- credit cards (Luhn-validated), SSNs, emails and phone numbers. IP redaction is opt-in
+  (`--redact-ips`).
+
+Redaction is **pattern based**. It recognizes the common forms above, but it is not a
+compliance control and can miss other credential formats. Review the artifacts before
+sharing them.
 
 Redaction is **idempotent** and cannot be disabled. Every sensitive pattern is applied to
 **every field**. Detection fields (`user`, `src_ip`, `event_type`, `event_id`, process

@@ -140,3 +140,39 @@ def test_pipeline_is_deterministic():
     second = run_pipeline(records, config(), input_label="mixed.jsonl")
     assert [f.to_dict() for f in first.findings] == [f.to_dict() for f in second.findings]
     assert [i.to_dict() for i in first.incidents] == [i.to_dict() for i in second.incidents]
+
+
+def test_pipeline_redacts_before_dedupe_and_reporting():
+    records = [
+        {
+            "synthetic": True,
+            "ts": "2026-12-20T10:00:00Z",
+            "user": "alice password=Hunter2!",
+            "host": "ws-1",
+            "result": "failure",
+            "service": "vpn",
+            "message": "login failed",
+        },
+        {
+            "synthetic": True,
+            "ts": "2026-12-20T10:00:10Z",
+            "user": "alice password=Other9!",
+            "host": "ws-1",
+            "result": "failure",
+            "service": "vpn",
+            "message": "login failed",
+        },
+    ]
+    result = run_pipeline(records, config(), input_label="ordering.jsonl")
+    # Both users redact to the same value, so dedupe must fingerprint the
+    # redacted event and suppress the second one.
+    assert len(result.unique_events) == 1
+    assert result.unique_events[0].duplicate_count == 1
+    serialized = json.dumps(
+        [event.to_dict() for event in result.events]
+        + [finding.to_dict() for finding in result.findings]
+        + [incident.to_dict() for incident in result.incidents]
+        + [result.report]
+    )
+    for secret in ("Hunter2!", "Other9!"):
+        assert secret not in serialized
