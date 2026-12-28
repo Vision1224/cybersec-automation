@@ -1,0 +1,87 @@
+"""Shared redaction test kit for cybersec-automation and support-engineer-toolkit.
+Fake values only. Source tables: must_hide.json and must_keep.json (built by build_tables.py
+from every reviewer finding in ../*review*/).
+
+Usage: python3 -I run_kit.py <repo-path> [--json out.json]
+Exit 0 (GREEN) only when every gated check passes:
+  - every must_hide secret is absent from the output
+  - redacting the output again changes nothing (idempotence)
+  - every gated must_keep line comes back unchanged
+  - every 1 MiB single-line shape finishes in under 1 second (each run in its own
+    process with a 15 s cap, so a catastrophic case cannot hang the kit)
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+repo = os.path.abspath(sys.argv[1])
+sys.path.insert(0, repo)
+if os.path.isdir(os.path.join(repo, "cybersec_automation")):
+    from cybersec_automation.redact import RedactionPolicy, Redactor
+    _r = Redactor(RedactionPolicy.default(), salt="kit")
+    def redact(s):
+        return _r.redact_text(s)[0]
+    name = "cybersec-automation"
+else:
+    from support_engineer_toolkit.logs.redaction import redact_text as redact
+    name = "support-engineer-toolkit"
+
+MB = 1024 * 1024
+SHAPES = {
+    "a-": "a-", "a.": "a.", "a_": "a_", "a/": "a/", "a=": "a=", "a:": "a:", "a@": "a@",
+    "a;": "a;", "a space": "a ", "backslash-quote": '\\"', "quote": '"',
+    "base64": "QUJDRGVmZ2g0NTY3", "alnum": "a1", "letters": "a", "digits": "1",
+    "password=": "password=",
+}
+
+if "--time-one" in sys.argv:
+    unit = SHAPES[sys.argv[sys.argv.index("--time-one") + 1]]
+    line = (unit * (MB // len(unit) + 1))[:MB]
+    t0 = time.perf_counter()
+    redact(line)
+    print(time.perf_counter() - t0)
+    sys.exit(0)
+
+hide = json.load(open(os.path.join(HERE, "must_hide.json"), encoding="utf-8"))
+keep = json.load(open(os.path.join(HERE, "must_keep.json"), encoding="utf-8"))
+res = {"repo": name, "hide_fail": [], "keep_fail": [], "keep_policy_changed": [],
+       "time_fail": [], "idempotence_fail": [], "timings": {}}
+
+for c in hide:
+    out = redact(c["text"])
+    if c["secret"] in out:
+        (res["hide_fail"] if c.get("gate", True) else res.setdefault("known_limit_leaks", [])).append(c["label"])
+    if redact(out) != out:
+        res["idempotence_fail"].append(c["label"])
+for c in keep:
+    out = redact(c["text"])
+    if out != c["text"]:
+        (res["keep_fail"] if c.get("gate", True) else res["keep_policy_changed"]).append(c["text"])
+
+for label in SHAPES:
+    try:
+        p = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), repo, "--time-one", label],
+                           capture_output=True, text=True, timeout=15)
+        dt = float(p.stdout.strip().splitlines()[-1])
+    except subprocess.TimeoutExpired:
+        dt = 15.0
+    except Exception:
+        dt = -1.0
+    res["timings"][label] = round(dt, 3)
+    if dt >= 1.0 or dt < 0:
+        res["time_fail"].append(f"{label}: " + (">=15s" if dt >= 15 else ("error" if dt < 0 else f"{dt:.2f}s")))
+
+gated_keep = sum(1 for c in keep if c.get("gate", True))
+gated_hide = sum(1 for c in hide if c.get("gate", True))
+res["counts"] = {"must_hide_gated": gated_hide, "must_keep_gated": gated_keep, "time_shapes": len(SHAPES)}
+res["green"] = not (res["hide_fail"] or res["keep_fail"] or res["time_fail"] or res["idempotence_fail"])
+print(f"{name}: hidden {gated_hide - len(res['hide_fail'])}/{gated_hide}, "
+      f"kept {gated_keep - len(res['keep_fail'])}/{gated_keep}, "
+      f"1 MiB shapes under 1 s {len(SHAPES) - len(res['time_fail'])}/{len(SHAPES)}, "
+      f"idempotence failures {len(res['idempotence_fail'])} -> {'GREEN' if res['green'] else 'RED'}")
+if "--json" in sys.argv:
+    json.dump(res, open(sys.argv[sys.argv.index("--json") + 1], "w"), indent=1, ensure_ascii=False)
+sys.exit(0 if res["green"] else 1)

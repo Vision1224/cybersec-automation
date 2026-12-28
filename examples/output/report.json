@@ -1564,8 +1564,8 @@
     "non_synthetic": 0,
     "redactions": {
       "email": 22,
-      "long_password_flag": 2,
-      "secret_field": 5
+      "secret_field": 6,
+      "password_assignment": 2
     }
   },
   "detection": {
@@ -1609,10 +1609,10 @@
     "salt_configured": false,
     "counts": {
       "email": 22,
-      "long_password_flag": 2,
-      "secret_field": 5
+      "secret_field": 6,
+      "password_assignment": 2
     },
-    "total": 29
+    "total": 30
   },
   "rules": {
     "loaded": 15,

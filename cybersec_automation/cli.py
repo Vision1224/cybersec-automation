@@ -210,8 +210,9 @@ def cmd_dedupe(args: argparse.Namespace) -> int:
     events = _load_canonical_events(args.input)
     _require_synthetic(events, args.input)
     redactor = Redactor(_redaction_policy(args))
+    events = [redactor.redact_event(event)[0] for event in events]
     result = deduplicate(events, _dedupe_config(args))
-    unique = [redactor.redact_event(event)[0] for event in result.unique_events]
+    unique = result.unique_events
     _write_event_list(args.out, unique, args.format)
     if args.stats_out:
         write_json(args.stats_out, redactor.redact_value(result.stats))

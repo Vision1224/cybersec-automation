@@ -9,8 +9,11 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - Redaction is linear again on alternating punctuation runs (`a-`, `a.`, `a_`, `a/`, `a=`,
-  `a:` repeated to 100,000 characters). The URL userinfo pattern now bounds the scheme
-  name and accepts scheme-less `//user:password@host` and passwords containing spaces.
+  `a:` repeated to 1,000,000 (1 MiB) characters) and on long values under secret keys. The
+  URL userinfo pattern now bounds the scheme name and accepts scheme-less
+  `//user:password@host` and passwords containing spaces.
+- Redaction runs before dedupe fingerprints in the `dedupe` command as well as in
+  `normalize` / `run`, so no fingerprint is computed from a pre-redaction value.
 - Redaction now covers bare `Bearer …` values without an `Authorization` header, GitLab
   `glpat-` tokens, PuTTY key files with `Private-Lines:`, JSON documents with escaped
   quotes, JSON arrays and numbers under secret keys, `pin` / `passcode` / `auth` keys,
@@ -35,8 +38,8 @@ All notable changes to this project are documented here. The format follows
   bare URL `key=` is still redacted when its value looks secret-like. Count metadata in
   reports is no longer mistaken for a secret field.
 - Redaction patterns no longer backtrack catastrophically on long unbroken runs of
-  letters, digits or base64 characters; a 100,000-character value completes in well under
-  a second instead of tens of seconds.
+  letters, digits or base64 characters; a 1 MiB value completes in well under a second
+  instead of tens of seconds.
 - Redaction now covers HTTP Basic and short Bearer/Token authorization headers,
   `X-Api-Key`-style headers, bare environment assignments (`DB_PASSWORD=…`,
   `GITHUB_TOKEN=…`), `docker run -e`, JSON/YAML secret keys, quoted and multi-word

@@ -28,6 +28,13 @@ normalizer at data you are not authorized to process.
 Redaction is applied during normalization, before artifacts are written.
 
 - Default mode is `mask`; `hash` and `partial` are available.
+- The common forms covered explicitly include `Authorization: Basic <base64>`,
+  `net user bob <password> /add`, `mysql -uroot -p<password> prod`,
+  `sshpass -p <password> ssh admin@host`, `curl -u bob:<password> https://intranet.example`,
+  URL query keys `token`, `key`, `sig`, `signature`, `code`, `session` and `sid`,
+  Azure storage `AccountKey=` / `SharedAccessSignature=` and SAS `sig=`,
+  `passphrase: <value>`, and `set` / `export` / `$env:` variables whose names end in
+  `PASSWORD`, `SECRET`, `TOKEN` or `KEY`.
 - Detected classes: private keys (including truncated PEM blocks, PGP private key
   blocks and case-insensitive or unusual headers), AWS keys and session tokens,
   GitHub/Slack tokens, Stripe/OpenAI/Google vendor keys, Slack webhook URLs, JWTs,
@@ -80,8 +87,8 @@ Redaction is applied during normalization, before artifacts are written.
   Numeric values under an actual secret key (for example `password=1234`) are still
   redacted.
 - Patterns are written to stay linear on long unbroken input, including alternating runs
-  such as `a-`, `a.`, `a_`, `a/`, `a=` and `a:` repeated to 100,000 characters; a single
-  large event cannot stall normalization, dedupe or reporting.
+  such as `a-`, `a.`, `a_`, `a/`, `a=` and `a:` repeated to 1,000,000 (1 MiB) characters;
+  a single large event cannot stall normalization, dedupe or reporting.
 - Redaction is pattern based, not a compliance control. It covers the common forms listed
   above and can miss other credential formats. Known limits include homoglyph or fullwidth
   key names, zero-width characters inside key names, base64-encoded config text, and a key

@@ -19,7 +19,7 @@ import os
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from urllib.parse import unquote
 
 from cybersec_automation.models import SecurityEvent
@@ -188,6 +188,8 @@ _KEY_SECRET_TOKENS = frozenset(
         "credential",
         "credentials",
         "authorization",
+        "signature",
+        "sig",
         "secrets",
         "passwords",
         "passcodes",
@@ -265,6 +267,8 @@ _SECRET_KEY_COMPACT_SUFFIXES = (
     "passcodes",
     "pins",
     "passcode",
+    "accountkey",
+    "sharedaccesssignature",
 )
 _SECRET_KEY_COMPACT_PREFIXES = (
     "apikey",
@@ -302,6 +306,12 @@ _BENIGN_SECRET_VALUES = frozenset(
         "absent",
         "undefined",
         "not",
+        "required",
+        "see",
+        "rotated",
+        "valid",
+        "(none)",
+        "<none>",
         "configured",
         "flag",
         "option",
@@ -369,6 +379,35 @@ _PROSE_FIRST_WORDS = frozenset(
 )
 
 
+_NON_SECRET_IDENTIFIER_KEYS = frozenset(
+    {
+        "next_token",
+        "max_tokens",
+        "input_tokens",
+        "output_tokens",
+        "token_count",
+        "tokenizer",
+        "tokens",
+        "public_key",
+        "sort_key",
+        "cache_key",
+        "foreign_key",
+        "primary_key",
+        "partition_key",
+        "idempotency_key",
+        "keyboard",
+        "monkey",
+        "turkey",
+        "hockey",
+        "bypass",
+        "compass",
+        "passenger",
+        "passport",
+        "passwordless",
+    }
+)
+
+
 def _is_secret_key(key: str) -> bool:
     normalized = unquote(key).strip().strip("\"'").strip().lower()
     if not normalized:
@@ -376,6 +415,8 @@ def _is_secret_key(key: str) -> bool:
     if normalized in SENSITIVE_KEYS:
         return True
     compact = re.sub(r"[^a-z0-9]+", "", normalized)
+    if normalized in _NON_SECRET_IDENTIFIER_KEYS:
+        return False
     if compact.endswith(_SECRET_KEY_COMPACT_SUFFIXES):
         return True
     if compact.startswith(_SECRET_KEY_COMPACT_PREFIXES):
@@ -396,6 +437,8 @@ def _is_meaningful_secret(value: str) -> bool:
     if not cleaned:
         return False
     lowered = cleaned.lower()
+    if "***" in cleaned and not all(char == "*" for char in cleaned):
+        return False
     if lowered in _BENIGN_SECRET_VALUES:
         return False
     if re.fullmatch(r"[|>][-+]?[0-9]?", lowered):
@@ -428,6 +471,8 @@ def _is_meaningful_env_secret(value: str) -> bool:
     if not cleaned:
         return False
     lowered = cleaned.lower()
+    if "***" in cleaned and not all(char == "*" for char in cleaned):
+        return False
     if lowered in _BENIGN_SECRET_VALUES:
         return False
     if re.fullmatch(r"[|>][-+]?[0-9]?", lowered):
@@ -519,392 +564,11 @@ def _is_ipv6(value: str) -> bool:
 @dataclass(frozen=True)
 class Pattern:
     name: str
-    regex: "re.Pattern[str]"
-    preserve_prefix: bool = False
-    validator: Optional[Callable[[str], bool]] = None
-    context: Optional[Callable[["re.Match[str]"], bool]] = None
-
-
-_COOKIE_HEADER_RE = re.compile(
-    r"(?i)(?P<header>\b(?:Set-Cookie|Cookie)\s*:\s*)(?P<value>[^\r\n]*)"
-)
-_COOKIE_JSON_RE = re.compile(
-    r"(?i)(?P<prefix>[\"']?(?P<key>set-cookie|cookie)[\"']?\s*:\s*)"
-    r"(?P<quote>[\"'])(?P<value>.*?)(?P=quote)"
-)
-_COOKIE_PAIR_RE = re.compile(r"(?P<name>[^=;\s]+)=(?P<value>[^;\s]*)")
-
-_K8S_KIND_RE = re.compile(
-    r"(?im)^[ \t]*kind\s*:\s*[\"']?(?P<kind>[A-Za-z]+)[\"']?\s*(?:#.*)?$"
-)
-_K8S_DATA_BLOCK_RE = re.compile(
-    r"(?im)^(?P<indent>[ \t]*)(?P<key>data|stringData)\s*:\s*(?:#.*)?\r?\n"
-    r"(?P<block>(?:(?P=indent)[ \t]+[^\r\n]*(?:\r?\n|$))*)"
-)
-_K8S_ENTRY_RE = re.compile(
-    r"(?m)^(?P<lead>[ \t]+)(?P<key>[^\s:#][^:\r\n]*):"
-    r"(?P<sep>[ \t]*)(?P<value>[^\r\n]*)$"
-)
-
-_YAML_SECRET_BLOCK_RE = re.compile(
-    r"(?im)^(?P<indent>[ \t]*)(?P<key>[\"']?"
-    + _KEY_TOKEN_PATTERN
-    + r"[\"']?)[ \t]*:[ \t]*(?:#.*)?\r?\n"
-    r"(?P<block>(?:(?P=indent)[ \t]+[^\r\n]*(?:\r?\n|$))*)"
-)
-_YAML_LINE_RE = re.compile(
-    r"(?P<lead>[ \t]*(?:-[ \t]+)?)"
-    r"(?P<anchor>&[A-Za-z0-9_.-]{1,64}[ \t]+)?"
-    r"(?P<rest>.*)$"
-)
-_YAML_NESTED_RE = re.compile(r"(?P<key>[^:\s][^:]*):(?P<sep>[ \t]+)(?P<val>.+)$")
-
-
-def _redact_cookie_value(
-    value: str,
-    *,
-    set_cookie: bool,
-    make_placeholder: Callable[[str, str], str],
-) -> Tuple[str, int]:
-    """Redact cookie values only, leaving Set-Cookie attributes intact."""
-
-    segments = value.split(";")
-    output: List[str] = []
-    count = 0
-    for index, segment in enumerate(segments):
-        if set_cookie and index > 0:
-            output.append(segment)
-            continue
-        leading = segment[: len(segment) - len(segment.lstrip())]
-        body = segment[len(leading) :]
-        match = _COOKIE_PAIR_RE.match(body)
-        if match is None:
-            output.append(segment)
-            if not set_cookie and index > 0:
-                output.extend(segments[index + 1 :])
-                break
-            continue
-        secret = match.group("value")
-        replacement = secret
-        if secret and not is_placeholder(secret):
-            replacement = make_placeholder("cookie_header", secret)
-        if replacement != secret:
-            count += 1
-            body = match.group("name") + "=" + replacement + body[match.end() :]
-        output.append(leading + body)
-    return ";".join(output), count
 
 
 _PATTERNS: Dict[str, Pattern] = {
-    "private_key": Pattern(
-        "private_key",
-        re.compile(
-            r"-----BEGIN [A-Za-z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
-            r"(?:.*?-----END [A-Za-z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|.*\Z)",
-            re.IGNORECASE | re.DOTALL,
-        ),
-    ),
-    "putty_private_key": Pattern(
-        "putty_private_key",
-        re.compile(
-            r"(?is)(?:PuTTY-User-Key-File-\d+:.*\Z"
-            r"|Private-Lines:\s*\d+\r?\n(?:[A-Za-z0-9+/=]+\r?\n?)+)"
-        ),
-    ),
-    "aws_secret_key": Pattern(
-        "aws_secret_key",
-        re.compile(
-            r"(?i)aws_secret_access_key\s*[=:]\s*[\"']?(?P<secret>[A-Za-z0-9/+=]{40})[\"']?"
-        ),
-        preserve_prefix=True,
-    ),
-    "aws_secret_word": Pattern(
-        "aws_secret_word",
-        re.compile(
-            r"(?i)\bsecret(?:\s+key)?\b\s+"
-            r"(?P<secret>\"[A-Za-z0-9/+=]{40,}\"|'[A-Za-z0-9/+=]{40,}'"
-            r"|[A-Za-z0-9/+=]{40,})(?![A-Za-z0-9/+=])"
-        ),
-        preserve_prefix=True,
-    ),
-    "aws_access_key": Pattern(
-        "aws_access_key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
-    ),
-    "github_token": Pattern(
-        "github_token",
-        re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"),
-    ),
-    "gitlab_token": Pattern(
-        "gitlab_token",
-        re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b"),
-    ),
-    "slack_token": Pattern(
-        "slack_token",
-        re.compile(
-            r"\b(?:xox[abprs]-[A-Za-z0-9-]{10,}"
-            r"|https://hooks\.slack\.com/services/[A-Za-z0-9/_-]+)\b"
-        ),
-    ),
-    "jwt": Pattern(
-        "jwt",
-        re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b"),
-    ),
-    "vendor_token": Pattern(
-        "vendor_token",
-        re.compile(
-            r"\b(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{4,}"
-            r"|sk-(?:proj-)?[A-Za-z0-9_-]{8,}"
-            r"|AIza[0-9A-Za-z_-]{4,}"
-            r"|(?:FwoGZXIvYXdz|IQoJb3JpZ2luX2Vj)[A-Za-z0-9+/=]{20,})\b"
-        ),
-    ),
-    "bearer_token": Pattern(
-        "bearer_token",
-        re.compile(r"(?i)\bBearer\s+(?P<secret>[A-Za-z0-9._~+/=-]{5,})"),
-        preserve_prefix=True,
-    ),
-    "basic_auth": Pattern(
-        "basic_auth",
-        re.compile(r"(?i)\bBasic\s+(?P<secret>[A-Za-z0-9+/=]{4,})"),
-        preserve_prefix=True,
-        validator=_is_basic_credential,
-    ),
-    "authorization_header": Pattern(
-        "authorization_header",
-        re.compile(
-            r"(?i)\b(?:Proxy-)?Authorization\s*:\s*"
-            r"[A-Za-z][A-Za-z0-9-]*\s+(?P<secret>[^\r\n]+)"
-        ),
-        preserve_prefix=True,
-    ),
-    "long_password_flag": Pattern(
-        "long_password_flag",
-        re.compile(
-            r"(?i)(?<!\w)--(?:[a-z0-9]{1,16}-){0,4}(?:password|passwd|pwd|secret|token|api-key"
-            r"|apikey|access-key|secret-key)(?:=|\s+)"
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|" + _UNQUOTED_SECRET + r")"
-        ),
-        preserve_prefix=True,
-        validator=_is_meaningful_assignment_secret,
-    ),
-    "password_assignment": Pattern(
-        "password_assignment",
-        re.compile(
-            r"(?i)(?P<key>[\"']?" + _KEY_TOKEN_PATTERN + r"[\"']?)[ \t]*"
-            r"(?:[=:]|%3[Dd])[ \t]*"
-            r"(?P<anchor>&[A-Za-z0-9_.-]{1,64}[ \t]+)?"
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|\*+(?=\s|$)|[^\n,;&}]+)"
-        ),
-        preserve_prefix=True,
-        validator=_is_meaningful_assignment_secret,
-        context=_password_assignment_context,
-    ),
-    "bare_env_secret_assignment": Pattern(
-        "bare_env_secret_assignment",
-        re.compile(
-            r"(?i)(?<![A-Za-z0-9_.%-])(?P<key>[A-Za-z_][A-Za-z0-9_]{1,63})"
-            r"[ \t]*=[ \t]*(?P<secret>\"[^\"]*\"|'[^']*'|[^\n]+)"
-        ),
-        preserve_prefix=True,
-        validator=_is_meaningful_env_secret,
-        context=_env_secret_key_context,
-    ),
-    "yaml_block_secret": Pattern(
-        "yaml_block_secret",
-        re.compile(
-            r"(?im)^(?P<prefix>[ \t]*(?P<key>[\"']?" + _KEY_TOKEN_PATTERN + r"[\"']?)"
-            r"[ \t]*:[ \t]*[|>][-+]?[0-9]?[ \t]*(?:#.*)?\r?\n"
-            r"(?:[ \t]*\r?\n)*(?P<indent>[ \t]+))"
-            r"(?P<secret>[^\r\n]*(?:\r?\n(?:[ \t]+[^\r\n]*)?)*)"
-        ),
-        preserve_prefix=True,
-        validator=_is_meaningful_assignment_secret,
-        context=_secret_key_context,
-    ),
-    "yaml_secret_block": Pattern("yaml_secret_block", re.compile(r"(?!)")),
-    "login_password": Pattern(
-        "login_password",
-        re.compile(
-            r"(?i)\b(?:login|psexec(?:64)?)\b[^\n]*?\s(?:-p\s*|--password(?:=|\s+))"
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|" + _UNQUOTED_SECRET + r")"
-        ),
-        preserve_prefix=True,
-        validator=_is_meaningful_secret,
-    ),
-    "passphrase_assignment": Pattern(
-        "passphrase_assignment",
-        re.compile(
-            r"(?i)\bpassphrase\b\s*[:=]\s*"
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|[^\n,;&}]+)"
-        ),
-        preserve_prefix=True,
-        validator=_is_meaningful_assignment_secret,
-    ),
-    "env_secret_assignment": Pattern(
-        "env_secret_assignment",
-        re.compile(
-            r"(?i)(?:\b(?:set|setx|export)\s+|\$env:)"
-            r"(?P<key>" + _KEY_TOKEN_PATTERN + r")\s*(?:=|\s)\s*"
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|[^\n]+)"
-        ),
-        preserve_prefix=True,
-        validator=_is_meaningful_env_secret,
-        context=_secret_key_context,
-    ),
-    "cookie_header": Pattern("cookie_header", re.compile(r"(?!)")),
-    "windows_net_user": Pattern(
-        "windows_net_user",
-        re.compile(
-            r"(?i)\bnet\s+user\s+\S+\s+"
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|" + _UNQUOTED_SECRET + r")"
-            r"(?=\s+/(?:add|delete|domain)\b)"
-        ),
-        preserve_prefix=True,
-    ),
-    "windows_net_use": Pattern(
-        "windows_net_use",
-        re.compile(
-            r"(?i)\bnet\s+use\s+\S+\s+"
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|" + _UNQUOTED_SECRET + r")"
-            r"(?=\s+/user:)"
-        ),
-        preserve_prefix=True,
-    ),
-    "windows_net_use_user": Pattern(
-        "windows_net_use_user",
-        re.compile(
-            r"(?i)\bnet\s+use\s+\S+\s+/user:\S+\s+"
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|" + _UNQUOTED_SECRET + r")"
-        ),
-        preserve_prefix=True,
-    ),
-    "mysql_password": Pattern(
-        "mysql_password",
-        re.compile(
-            r"(?i)\bmysql(?:dump|admin|sh)?\b\s+"
-            r"(?:-[^\n]*?\s)?(?:-p\s*|--password(?:=|\s+))"
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|" + _UNQUOTED_SECRET + r")"
-        ),
-        preserve_prefix=True,
-        validator=_is_meaningful_secret,
-    ),
-    "sshpass_password": Pattern(
-        "sshpass_password",
-        re.compile(
-            r"(?i)\bsshpass\b[^\n]*?\s-p\s*"
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|" + _UNQUOTED_SECRET + r")"
-        ),
-        preserve_prefix=True,
-        validator=_is_meaningful_secret,
-    ),
-    "curl_user_password": Pattern(
-        "curl_user_password",
-        re.compile(
-            r"(?i)\bcurl\b[^\n]*?\s(?:-u|--user)\s*[^\s:]+:"
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|" + _UNQUOTED_SECRET + r")"
-        ),
-        preserve_prefix=True,
-    ),
-    "powershell_secure_string": Pattern(
-        "powershell_secure_string",
-        re.compile(
-            r"(?i)\bConvertTo-SecureString\s+(?:-String\s+)?"
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|" + _UNQUOTED_SECRET + r")"
-        ),
-        preserve_prefix=True,
-    ),
-    "openssl_passout": Pattern(
-        "openssl_passout",
-        re.compile(
-            r"(?i)(?<!\w)-passout\s+(?:pass:)?"
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|" + _UNQUOTED_SECRET + r")"
-        ),
-        preserve_prefix=True,
-    ),
-    "docker_password_stdin": Pattern(
-        "docker_password_stdin",
-        re.compile(
-            r"(?i)\becho\s+(?:-n\s+)?"
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|[^\s|,;&}]+)"
-            r"\s*\|\s*docker\s+login\b[^\n]*--password-stdin"
-        ),
-        preserve_prefix=True,
-        validator=_is_meaningful_secret,
-    ),
-    "htpasswd_password": Pattern(
-        "htpasswd_password",
-        re.compile(
-            r"(?i)\bhtpasswd\b[^\n]*?\s-[A-Za-z]*b[A-Za-z]*"
-            r"(?:\s+-[A-Za-z]+)*\s+(?P<file>\S+)\s+(?P<user>\S+)\s+"
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|" + _UNQUOTED_SECRET + r")"
-        ),
-        preserve_prefix=True,
-    ),
-    "kubectl_literal": Pattern(
-        "kubectl_literal",
-        re.compile(
-            r"(?i)(?<!\w)--from-literal(?:=|\s+)"
-            r"(?P<key>[A-Za-z0-9_.-]+)="
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|" + _UNQUOTED_SECRET + r")"
-        ),
-        preserve_prefix=True,
-    ),
-    "k8s_secret": Pattern("k8s_secret", re.compile(r"(?!)")),
-    "url_secret_param": Pattern(
-        "url_secret_param",
-        re.compile(
-            r"(?i)(?P<prefix>[?&#](?:[A-Za-z0-9_.-]+-)?"
-            r"(?P<key>token|key|signature|sig|code|session|sid|auth|ticket"
-            r"|samlresponse|access_token|refresh_token)=)"
-            r"(?P<secret>[^,;&#}\s\"']+)"
-        ),
-        preserve_prefix=True,
-        validator=_is_meaningful_secret,
-        context=_url_secret_context,
-    ),
-    "azure_storage_key": Pattern(
-        "azure_storage_key",
-        re.compile(
-            r"(?i)\b(?:AccountKey|SharedAccessSignature)\s*=\s*"
-            r"(?P<secret>[^,;&}\s\"']+)"
-        ),
-        preserve_prefix=True,
-    ),
-    "db_url": Pattern(
-        "db_url",
-        re.compile(
-            r"(?i)(?P<prefix>(?:[a-z][a-z0-9+.-]{0,31}://[^:/\s@]*:|//[^:/\s@]*:))"
-            r"(?P<secret>[^@\r\n]+?)@"
-        ),
-        preserve_prefix=True,
-    ),
-    "credit_card": Pattern(
-        "credit_card",
-        re.compile(r"\b(?:\d[ -]?){13,19}\b"),
-        validator=_luhn,
-    ),
-    "ssn": Pattern("ssn", re.compile(r"\b\d{3}-\d{2}-\d{4}\b")),
-    "email": Pattern(
-        "email",
-        re.compile(
-            r"(?<![A-Za-z0-9._%+*-])"
-            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"
-        ),
-    ),
-    "phone": Pattern(
-        "phone",
-        re.compile(r"(?<![\d.])(?:\+?1[-. ]?)?\(?\d{3}\)?[-. ]\d{3}[-. ]\d{4}(?![\d.])"),
-    ),
-    "ipv4": Pattern(
-        "ipv4", re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b"), validator=_is_ipv4
-    ),
-    "ipv6": Pattern(
-        "ipv6",
-        re.compile(r"(?<![:.\w])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![:.\w])"),
-        validator=_is_ipv6,
-    ),
+    name: Pattern(name) for name in DEFAULT_PATTERNS + IP_PATTERNS
 }
-
 ALL_PATTERN_NAMES = tuple(_PATTERNS)
 
 
@@ -1000,205 +664,1451 @@ class Redactor:
         ).hexdigest()[:12]
         return f"<ID:{name}:{digest}>"
 
-    def _redact_cookie_headers(self, text: str) -> Tuple[str, Dict[str, int]]:
-        counts: Counter = Counter()
+    # ------------------------------------------------------------------
+    # Linear scanner
+    # ------------------------------------------------------------------
 
-        def _sub(match: "re.Match[str]") -> str:
-            set_cookie = match.group("header").lower().startswith("set-cookie")
-            value, found = _redact_cookie_value(
-                match.group("value"),
-                set_cookie=set_cookie,
-                make_placeholder=self._placeholder,
-            )
-            if found:
-                counts["cookie_header"] += found
-            return match.group("header") + value
+    _HEADER_NAMES = frozenset(
+        {
+            "authorization",
+            "proxy-authorization",
+            "x-authorization",
+            "x-api-key",
+            "x-auth-token",
+            "x-amz-security-token",
+            "private-token",
+            "cookie",
+            "set-cookie",
+        }
+    )
+    _AUTH_SCHEMES = frozenset(
+        {
+            "bearer",
+            "token",
+            "digest",
+            "negotiate",
+            "ntlm",
+            "apikey",
+            "sso-key",
+            "aws4-hmac-sha256",
+            "basic",
+        }
+    )
+    _COMMANDS = frozenset(
+        {
+            "mysql",
+            "mysqldump",
+            "mysqladmin",
+            "mysqlsh",
+            "sshpass",
+            "curl",
+            "psexec",
+            "psexec64",
+            "login",
+            "docker",
+            "podman",
+            "helm",
+            "az",
+            "htpasswd",
+            "openssl",
+            "converttosecurestring",
+            "echo",
+            "net",
+            "kubectl",
+            "wget",
+        }
+    )
+    _SECRET_FLAG_WORDS = frozenset(
+        {
+            "password",
+            "passwd",
+            "pwd",
+            "secret",
+            "token",
+            "apikey",
+            "api-key",
+            "access-key",
+            "secret-key",
+            "passphrase",
+        }
+    )
+    _QUERY_SECRET_KEYS = frozenset(
+        {
+            "token",
+            "key",
+            "sig",
+            "signature",
+            "code",
+            "session",
+            "sid",
+            "auth",
+            "ticket",
+            "samlresponse",
+            "access_token",
+            "refresh_token",
+            "password",
+            "pass",
+            "pwd",
+            "api_key",
+            "apikey",
+            "client_secret",
+        }
+    )
 
-        return _COOKIE_HEADER_RE.sub(_sub, text), dict(counts)
+    @staticmethod
+    def _is_word_char(char: str) -> bool:
+        return char.isalnum() or char in "_-."
 
-    def _redact_cookie_json(self, text: str) -> Tuple[str, Dict[str, int]]:
-        counts: Counter = Counter()
+    @classmethod
+    def _at_word_start(cls, text: str, index: int) -> bool:
+        return index == 0 or not cls._is_word_char(text[index - 1])
 
-        def _sub(match: "re.Match[str]") -> str:
-            key = match.group("key").lower()
-            value, found = _redact_cookie_value(
-                match.group("value"),
-                set_cookie=key == "set-cookie",
-                make_placeholder=self._placeholder,
-            )
-            if found:
-                counts["cookie_header"] += found
-            quote = match.group("quote")
-            return match.group("prefix") + quote + value + quote
+    @staticmethod
+    def _is_key_char(char: str) -> bool:
+        return char.isalnum() or char in "_.%-"
 
-        return _COOKIE_JSON_RE.sub(_sub, text), dict(counts)
+    @classmethod
+    def _read_key(cls, text: str, index: int) -> int:
+        end = index
+        while end < len(text) and cls._is_key_char(text[end]):
+            if text[end] == "%" and text[end : end + 3].lower() == "%3d":
+                break
+            end += 1
+        return end
 
-    def _redact_k8s_secret_data(self, text: str) -> Tuple[str, Dict[str, int]]:
-        kinds = list(_K8S_KIND_RE.finditer(text))
-        if not kinds:
-            return text, {}
-        counts: Counter = Counter()
+    @classmethod
+    def _read_token(cls, text: str, index: int, extra: str = "") -> int:
+        end = index
+        while end < len(text) and (text[end].isalnum() or text[end] in "_" + extra):
+            end += 1
+        return end
 
-        def _sub(match: "re.Match[str]") -> str:
-            last_kind = None
-            for kind in kinds:
-                if kind.start() < match.start():
-                    last_kind = kind
-                else:
-                    break
-            if last_kind is None or last_kind.group("kind").lower() != "secret":
-                return match.group(0)
+    @classmethod
+    def _read_value(cls, text: str, index: int) -> int:
+        end = index
+        while end < len(text) and text[end] not in " \t\r\n,;&}\"'":
+            end += 1
+        return end
 
-            def _entry(entry: "re.Match[str]") -> str:
-                value = entry.group("value")
-                if not value or is_placeholder(value) or "***" in value:
-                    return entry.group(0)
-                counts["k8s_secret"] += 1
-                return (
-                    entry.group("lead")
-                    + entry.group("key")
-                    + ":"
-                    + entry.group("sep")
-                    + self._placeholder("k8s_secret", value)
-                )
+    def _emit(self, name: str, secret: str, quote: str = "", stable: bool = False) -> str:
+        self._last_emit_name = name
+        if is_placeholder(secret) or _starts_with_placeholder(secret):
+            return quote + secret + quote
+        if stable and name in IDENTITY_PATTERNS:
+            return quote + self._stable_placeholder(name, secret) + quote
+        return quote + self._placeholder(name, secret) + quote
 
-            redacted_block = _K8S_ENTRY_RE.sub(_entry, match.group("block"))
-            prefix = match.group(0)[: match.start("block") - match.start(0)]
-            return prefix + redacted_block
+    def _scan_private_key(self, text: str, lower: str, index: int):
+        if not lower.startswith("-----begin ", index):
+            return None
+        header_end = text.find("-----", index + 11)
+        if header_end < 0:
+            return None
+        header = lower[index : header_end + 5]
+        if "private key" not in header:
+            return None
+        body_start = header_end + 5
+        end_marker = lower.find("-----end ", body_start)
+        if end_marker >= 0:
+            close = text.find("-----", end_marker + 9)
+            if close >= 0:
+                end = close + 5
+                return end, self._emit("private_key", text[index:end])
+        return len(text), self._emit("private_key", text[index:])
 
-        return _K8S_DATA_BLOCK_RE.sub(_sub, text), dict(counts)
+    def _scan_putty(self, text: str, lower: str, index: int):
+        if lower.startswith("putty-user-key-file-", index):
+            return len(text), self._emit("putty_private_key", text[index:])
+        if not lower.startswith("private-lines:", index):
+            return None
+        line_end = text.find("\n", index)
+        if line_end < 0:
+            line_end = len(text)
+        end = line_end
+        while end < len(text):
+            next_end = text.find("\n", end + 1)
+            if next_end < 0:
+                next_end = len(text)
+            body = text[end + 1 : next_end].strip()
+            if not body or not all(c.isalnum() or c in "+/=" for c in body):
+                break
+            end = next_end
+        return end, self._emit("putty_private_key", text[index:end])
 
-    def _redact_yaml_secret_blocks(self, text: str) -> Tuple[str, Dict[str, int]]:
-        counts: Counter = Counter()
-
-        def _placeholder(value: str) -> Tuple[str, bool]:
-            if (
-                not value
-                or is_placeholder(value)
-                or _starts_with_placeholder(value)
-                or value.startswith("***")
+    def _known_token_at(self, text: str, lower: str, index: int):
+        if index > 0 and (text[index - 1].isalnum() or text[index - 1] == "_"):
+            return None
+        candidates = (
+            ("akia", "aws_access_key", 16, ""),
+            ("asia", "aws_access_key", 16, ""),
+            ("ghp_", "github_token", 20, ""),
+            ("gho_", "github_token", 20, ""),
+            ("ghu_", "github_token", 20, ""),
+            ("ghs_", "github_token", 20, ""),
+            ("ghr_", "github_token", 20, ""),
+            ("github_pat_", "github_token", 20, "_"),
+            ("glpat-", "gitlab_token", 8, "_-"),
+            ("xoxb-", "slack_token", 10, "-"),
+            ("xoxa-", "slack_token", 10, "-"),
+            ("xoxp-", "slack_token", 10, "-"),
+            ("xoxr-", "slack_token", 10, "-"),
+            ("xoxs-", "slack_token", 10, "-"),
+            ("npm_", "vendor_token", 10, ""),
+            ("sk_live_", "vendor_token", 4, ""),
+            ("sk_test_", "vendor_token", 4, ""),
+            ("rk_live_", "vendor_token", 4, ""),
+            ("rk_test_", "vendor_token", 4, ""),
+            ("sk-proj-", "vendor_token", 8, "_-"),
+            ("sk-", "vendor_token", 8, "_-"),
+            ("aiza", "vendor_token", 4, "_-"),
+            ("fwogzxyvyxdz", "vendor_token", 20, "+/="),
+            ("iqojb3jpz2lu", "vendor_token", 20, "+/="),
+        )
+        for prefix, name, minimum, extra in candidates:
+            if not lower.startswith(prefix, index):
+                continue
+            end = self._read_token(text, index + len(prefix), extra)
+            body = text[index + len(prefix) : end]
+            if len(body) < minimum:
+                continue
+            if name == "aws_access_key" and not all(
+                c.isupper() or c.isdigit() for c in body
             ):
-                return value, False
-            counts["yaml_secret_block"] += 1
-            return self._placeholder("yaml_secret_block", value), True
+                continue
+            return end, self._emit(name, text[index:end])
+        if lower.startswith("eyj", index):
+            end = self._read_token(text, index, ".-")
+            token = text[index:end]
+            parts = token.split(".")
+            if len(parts) == 3 and all(len(part) >= 5 for part in parts):
+                return end, self._emit("jwt", token)
+        if lower.startswith("https://hooks.slack.com/services/", index):
+            end = index
+            while end < len(text) and text[end] not in " \t\r\n\"')>":
+                end += 1
+            return end, self._emit("slack_token", text[index:end])
+        return None
 
-        def _line(line: str) -> str:
-            newline = ""
-            body = line
-            if line.endswith("\r\n"):
-                newline, body = "\r\n", line[:-2]
-            elif line.endswith("\n"):
-                newline, body = "\n", line[:-1]
-            if not body.strip() or body.lstrip().startswith("#"):
-                return line
-            match = _YAML_LINE_RE.match(body)
-            if match is None:
-                return line
-            lead = match.group("lead")
-            anchor = match.group("anchor") or ""
-            rest = match.group("rest")
-            if not rest:
-                return line
-            nested = _YAML_NESTED_RE.match(rest)
-            if nested is not None:
-                value, changed = _placeholder(nested.group("val"))
-                if not changed:
-                    return line
-                return (
-                    lead
-                    + anchor
-                    + nested.group("key")
+    def _scan_aws_secret_word(self, text: str, lower: str, index: int):
+        if not self._at_word_start(text, index) or not lower.startswith("secret", index):
+            return None
+        end_word = index + 6
+        if end_word < len(text) and self._is_word_char(text[end_word]):
+            return None
+        cursor = end_word
+        if lower.startswith(" key", cursor):
+            cursor += 4
+        while cursor < len(text) and text[cursor] in " \t":
+            cursor += 1
+        value_start = cursor
+        while cursor < len(text) and (text[cursor].isalnum() or text[cursor] in "/+="):
+            cursor += 1
+        value = text[value_start:cursor]
+        if len(value) < 40:
+            return None
+        if all(c in "0123456789abcdefABCDEF" for c in value):
+            return None
+        return cursor, text[index:value_start] + self._emit("aws_secret_word", value)
+
+    def _authorization_value(self, value: str) -> Tuple[str, int]:
+        leading = value[: len(value) - len(value.lstrip())]
+        body = value.strip()
+        if not body:
+            return value, 0
+        first, _, rest = body.partition(" ")
+        scheme = first.lower()
+        if scheme == "basic":
+            token = rest.strip()
+            if not token or " " in token:
+                return value, 0
+            if _is_basic_credential(token) or not token.isalpha():
+                return leading + self._emit("basic_auth", token), 1
+            return value, 0
+        if scheme in self._AUTH_SCHEMES and rest.strip():
+            name = "bearer_token" if scheme == "bearer" else "authorization_header"
+            return leading + self._emit(name, rest.strip()), 1
+        return value, 0
+
+    def _redact_cookie_line(self, value: str, set_cookie: bool) -> Tuple[str, int]:
+        segments = value.split(";")
+        output: List[str] = []
+        count = 0
+        for position, segment in enumerate(segments):
+            if set_cookie and position > 0:
+                output.append(segment)
+                continue
+            leading = segment[: len(segment) - len(segment.lstrip())]
+            body = segment[len(leading) :]
+            name, separator, secret = body.partition("=")
+            if not separator or not name.strip() or not secret:
+                output.append(segment)
+                continue
+            if not set_cookie and " " in name.strip():
+                output.append(segment)
+                continue
+            if (
+                is_placeholder(secret)
+                or _starts_with_placeholder(secret)
+                or ("***" in secret and not all(c == "*" for c in secret))
+            ):
+                output.append(segment)
+                continue
+            output.append(leading + name + "=" + self._emit("cookie_header", secret))
+            count += 1
+        return ";".join(output), count
+
+    def _scan_header(self, text: str, lower: str, index: int):
+        if not self._at_word_start(text, index):
+            return None
+        name_end = index
+        while name_end < len(text) and (
+            text[name_end].isalnum() or text[name_end] in "-_"
+        ):
+            name_end += 1
+        name = lower[index:name_end]
+        if name not in self._HEADER_NAMES:
+            return None
+        cursor = name_end
+        while cursor < len(text) and text[cursor] in " \t":
+            cursor += 1
+        if cursor >= len(text) or text[cursor] != ":":
+            return None
+        cursor += 1
+        while cursor < len(text) and text[cursor] in " \t":
+            cursor += 1
+        line_end = text.find("\n", cursor)
+        if line_end < 0:
+            line_end = len(text)
+        value = text[cursor:line_end]
+        folded_header = not value.strip()
+        if value.strip():
+            parts = value.strip().split()
+            folded_header = len(parts) == 1 and parts[0].lower() in self._AUTH_SCHEMES
+        if folded_header and line_end < len(text):
+            next_start = line_end + 1
+            next_end = text.find("\n", next_start)
+            if next_end < 0:
+                next_end = len(text)
+            folded = text[next_start:next_end]
+            if folded[:1] in (" ", "\t") and folded.strip():
+                lead_end = next_start
+                while lead_end < next_end and text[lead_end] in " \t":
+                    lead_end += 1
+                token = text[lead_end:next_end].strip()
+                return next_end, text[index:lead_end] + self._emit(
+                    "authorization_header", token
+                )
+        if name in {"cookie", "set-cookie"}:
+            replacement, found = self._redact_cookie_line(value, name == "set-cookie")
+            if found:
+                self._last_counts = Counter({"cookie_header": found})
+                return line_end, text[index:cursor] + replacement
+            return None
+        if name in {"x-api-key", "x-auth-token", "x-amz-security-token", "private-token"}:
+            token = value.strip()
+            if token and not is_placeholder(token):
+                return line_end, text[index:cursor] + self._emit(
+                    "authorization_header", token
+                )
+            return None
+        replacement, found = self._authorization_value(value)
+        if found:
+            return line_end, text[index:cursor] + replacement
+        return None
+
+    def _query_key_is_secret(self, key: str) -> bool:
+        normalized = unquote(key).strip().strip("\"'").lower()
+        if normalized in self._QUERY_SECRET_KEYS:
+            return True
+        return _is_secret_key(normalized)
+
+    def _query_value_is_secret(self, key: str, value: str) -> bool:
+        cleaned = unquote(value).strip()
+        if not cleaned or is_placeholder(cleaned) or _starts_with_placeholder(cleaned):
+            return False
+        normalized = unquote(key).strip().strip("\"'").lower()
+        if normalized == "key":
+            return _looks_like_secret_value(cleaned)
+        if normalized in {"code", "session", "sid", "sig", "signature", "auth"}:
+            if re.fullmatch(r"[A-Z]\d+", cleaned):
+                return False
+            return _is_meaningful_secret(cleaned)
+        if normalized in {
+            "token",
+            "ticket",
+            "samlresponse",
+            "access_token",
+            "refresh_token",
+        }:
+            if cleaned.lower() in {"<none>", "none", "null", "true", "false"}:
+                return False
+            return _is_meaningful_secret(cleaned)
+        return _is_meaningful_secret(cleaned)
+
+    def _redact_query_text(self, text: str) -> Tuple[str, int]:
+        output: List[str] = []
+        count = 0
+        cursor = 0
+        length = len(text)
+        while cursor < length:
+            char = text[cursor]
+            if char not in "?&#":
+                output.append(char)
+                cursor += 1
+                continue
+            equals = text.find("=", cursor + 1)
+            if equals < 0:
+                output.append(char)
+                cursor += 1
+                continue
+            key = text[cursor + 1 : equals]
+            if any(c in key for c in " \t\r\n&?#"):
+                output.append(char)
+                cursor += 1
+                continue
+            value_end = equals + 1
+            if value_end < length and text[value_end] == "<":
+                close = text.find(">", value_end)
+                if close >= 0:
+                    value_end = close + 1
+            if value_end == equals + 1 or text[value_end - 1] != ">":
+                while value_end < length and text[value_end] not in "&# \t\r\n\"')>":
+                    value_end += 1
+            value = text[equals + 1 : value_end]
+            if value.startswith("<") and ">" not in value:
+                output.append(text[cursor:value_end])
+                cursor = value_end
+                continue
+            if self._query_key_is_secret(key) and self._query_value_is_secret(
+                key, value
+            ):
+                output.append(
+                    text[cursor : equals + 1] + self._emit("url_secret_param", value)
+                )
+                count += 1
+            else:
+                output.append(text[cursor:value_end])
+            cursor = value_end
+        return "".join(output), count
+
+    def _scan_url(self, text: str, lower: str, index: int):
+        if not self._at_word_start(text, index):
+            return None
+        if lower.startswith("//", index):
+            authority_start = index + 2
+        else:
+            cursor = index
+            while cursor < len(text) and (
+                text[cursor].isalnum() or text[cursor] in "+.-"
+            ):
+                cursor += 1
+            if not lower.startswith("://", cursor):
+                return None
+            authority_start = cursor + 3
+        hard_end = authority_start
+        while hard_end < len(text) and text[hard_end] not in " \t\r\n\"')>?#":
+            hard_end += 1
+        at = text.rfind("@", authority_start, hard_end)
+        if at < 0:
+            at = text.rfind("@", authority_start, len(text))
+            if at >= 0 and any(
+                c in text[authority_start:at] for c in "\r\n?#\"')>"
+            ):
+                at = -1
+        if at < 0:
+            host_start = authority_start
+        else:
+            userinfo = text[authority_start:at]
+            user, separator, secret = userinfo.partition(":")
+            host_start = at + 1
+            if separator and secret:
+                host_end = host_start
+                while host_end < len(text) and text[host_end] not in " \t\r\n\"')>/?#":
+                    host_end += 1
+                url_end = host_end
+                while url_end < len(text) and text[url_end] not in " \t\r\n\"')>]":
+                    url_end += 1
+                tail, found = self._redact_query_text(text[host_end:url_end])
+                if found:
+                    tail = text[host_start:host_end] + tail
+                else:
+                    tail = text[host_start:url_end]
+                return url_end, (
+                    text[index:authority_start]
+                    + user
                     + ":"
-                    + nested.group("sep")
-                    + value
-                    + newline
+                    + self._emit("db_url", secret)
+                    + "@"
+                    + tail
                 )
-            if rest.endswith(":"):
-                return line
-            value, changed = _placeholder(rest)
-            if not changed:
-                return line
-            return lead + anchor + value + newline
+        host_end = host_start
+        while host_end < len(text) and text[host_end] not in " \t\r\n\"')>/?#":
+            host_end += 1
+        url_end = host_end
+        while url_end < len(text) and text[url_end] not in " \t\r\n\"')>]":
+            url_end += 1
+        tail, found = self._redact_query_text(text[host_end:url_end])
+        if not found:
+            return None
+        return url_end, text[index:host_end] + tail
 
-        def _sub(match: "re.Match[str]") -> str:
-            if not _is_secret_key(match.group("key")):
-                nested_text, nested_counts = self._redact_yaml_secret_blocks(
-                    match.group("block")
+    def _scan_query(self, text: str, index: int):
+        end = index
+        while end < len(text) and text[end] not in " \t\r\n\"')>":
+            if text[end] == "<":
+                close = text.find(">", end)
+                if close >= 0:
+                    end = close + 1
+                    continue
+            end += 1
+        replacement, found = self._redact_query_text(text[index:end])
+        if not found:
+            return None
+        return end, replacement
+
+    def _scan_long_flag(self, text: str, lower: str, index: int):
+        if not lower.startswith("--", index) or not self._at_word_start(text, index):
+            return None
+        name_end = index + 2
+        while name_end < len(text) and (
+            text[name_end].isalnum() or text[name_end] in "-_"
+        ):
+            name_end += 1
+        flag = lower[index + 2 : name_end]
+        parts = flag.split("-")
+        if not (
+            flag in self._SECRET_FLAG_WORDS
+            or (parts and parts[-1] in self._SECRET_FLAG_WORDS)
+        ):
+            return None
+        cursor = name_end
+        if cursor < len(text) and text[cursor] == "=":
+            cursor += 1
+        elif cursor < len(text) and text[cursor] in " \t":
+            while cursor < len(text) and text[cursor] in " \t":
+                cursor += 1
+        else:
+            return None
+        if cursor < len(text) and text[cursor] in "\"'":
+            quote = text[cursor]
+            close = text.find(quote, cursor + 1)
+            if close < 0:
+                return None
+            value = text[cursor + 1 : close]
+            if not _is_meaningful_assignment_secret(value):
+                return None
+            return close + 1, (
+                text[index:cursor]
+                + quote
+                + self._emit("long_password_flag", value)
+                + quote
+            )
+        value_end = self._read_value(text, cursor)
+        value = text[cursor:value_end]
+        if not _is_meaningful_assignment_secret(value):
+            return None
+        return value_end, text[index:cursor] + self._emit("long_password_flag", value)
+
+    def _flag_value_span(self, line: str, flag: str, start: int = 0):
+        cursor = start
+        while True:
+            found = line.find(flag, cursor)
+            if found < 0:
+                return None
+            before_ok = found == 0 or not self._is_word_char(line[found - 1])
+            after = found + len(flag)
+            if before_ok and after < len(line) and line[after] in "= \t":
+                value_start = after
+                if line[value_start] == "=":
+                    value_start += 1
+                while value_start < len(line) and line[value_start] in " \t":
+                    value_start += 1
+                value_end = self._read_value(line, value_start)
+                return found, value_start, value_end
+            cursor = found + 1
+
+    def _short_flag_span(self, line: str, flag: str, start: int = 0):
+        found = line.find(flag, start)
+        if found < 0:
+            return None
+        if found > 0 and self._is_word_char(line[found - 1]):
+            return None
+        after = found + len(flag)
+        if after < len(line) and line[after] not in " \t=":
+            value_end = self._read_value(line, after)
+            if value_end > after:
+                return found, after, value_end
+        return None
+
+    def _line_tokens(self, line: str) -> List[Tuple[int, int]]:
+        tokens: List[Tuple[int, int]] = []
+        cursor = 0
+        length = len(line)
+        while cursor < length:
+            while cursor < length and line[cursor] in " \t":
+                cursor += 1
+            if cursor >= length:
+                break
+            start = cursor
+            if line[cursor] in "\"'":
+                quote = line[cursor]
+                cursor += 1
+                while cursor < length and line[cursor] != quote:
+                    cursor += 1
+                cursor = min(cursor + 1, length)
+            else:
+                while cursor < length and line[cursor] not in " \t":
+                    cursor += 1
+            tokens.append((start, cursor))
+        return tokens
+
+    def _replace_line_span(
+        self, line: str, spans: List[Tuple[int, int, str, str]]
+    ) -> Tuple[str, Counter]:
+        spans.sort()
+        output: List[str] = []
+        counts: Counter = Counter()
+        cursor = 0
+        for start, end, name, value in spans:
+            output.append(line[cursor:start])
+            output.append(self._emit(name, value))
+            counts[name] += 1
+            cursor = end
+        output.append(line[cursor:])
+        return "".join(output), counts
+
+    def _redact_command_line(self, line: str, word: str) -> Tuple[str, Counter]:
+        spans: List[Tuple[int, int, str, str]] = []
+        lower = line.lower()
+        if word in {"mysql", "mysqldump", "mysqladmin", "mysqlsh"}:
+            cursor = lower.find(word) + len(word)
+            while cursor < len(line) and line[cursor] in " \t":
+                cursor += 1
+            if cursor >= len(line) or line[cursor] != "-":
+                return line, Counter()
+            span = None
+            for flag in ("--password", "-p"):
+                span = self._flag_value_span(line, flag, cursor)
+                if span is None and flag == "-p":
+                    found = line.find("-p", cursor)
+                    if found >= 0:
+                        value_start = found + 2
+                        value_end = self._read_value(line, value_start)
+                        if value_end > value_start:
+                            span = (found, value_start, value_end)
+                if span is not None:
+                    _, start, end = span
+                    value = line[start:end]
+                    if _is_meaningful_secret(value):
+                        spans.append((start, end, "mysql_password", value))
+                    break
+        elif word == "sshpass":
+            span = self._flag_value_span(line, "-p")
+            if span is None:
+                span = self._short_flag_span(line, "-p")
+            if span is not None:
+                _, start, end = span
+                value = line[start:end]
+                if _is_meaningful_secret(value):
+                    spans.append((start, end, "sshpass_password", value))
+        elif word == "curl":
+            for flag in ("--user", "-u"):
+                span = self._flag_value_span(line, flag)
+                if span is None and flag == "-u":
+                    span = self._short_flag_span(line, "-u")
+                if span is not None:
+                    _, start, end = span
+                    value = line[start:end]
+                    _, separator, secret = value.partition(":")
+                    if separator and secret:
+                        secret_start = start + value.find(":") + 1
+                        spans.append((secret_start, end, "curl_user_password", secret))
+                    break
+        elif word in {"psexec", "psexec64", "login"}:
+            for flag in ("--password", "-p"):
+                span = self._flag_value_span(line, flag)
+                if span is None and flag == "-p":
+                    span = self._short_flag_span(line, "-p")
+                if span is not None:
+                    _, start, end = span
+                    value = line[start:end]
+                    if _is_meaningful_secret(value):
+                        spans.append((start, end, "login_password", value))
+                    break
+        elif word in {"docker", "podman", "helm", "az"}:
+            if "login" not in lower or "--password-stdin" in lower:
+                return line, Counter()
+            for flag in ("--password", "-p"):
+                span = self._flag_value_span(line, flag)
+                if span is None and flag == "-p":
+                    span = self._short_flag_span(line, "-p")
+                if span is not None:
+                    _, start, end = span
+                    value = line[start:end]
+                    if _is_meaningful_secret(value):
+                        spans.append((start, end, "login_password", value))
+                    break
+        elif word == "htpasswd":
+            tokens = self._line_tokens(line)
+            for position, (start, end) in enumerate(tokens):
+                token = line[start:end]
+                if token.startswith("-") and "b" in token:
+                    if position + 3 < len(tokens):
+                        start, end = tokens[position + 3]
+                        for delimiter in ",;&}":
+                            found = line.find(delimiter, start, end)
+                            if found >= 0:
+                                end = found
+                        value = line[start:end]
+                        if _is_meaningful_secret(value):
+                            spans.append((start, end, "htpasswd_password", value))
+                    break
+        elif word == "openssl":
+            span = self._flag_value_span(line, "-passout")
+            if span is not None:
+                _, start, end = span
+                value = line[start:end]
+                if value.lower().startswith("pass:"):
+                    start += 5
+                    value = value[5:]
+                if _is_meaningful_secret(value):
+                    spans.append((start, end, "openssl_passout", value))
+        elif word == "converttosecurestring":
+            cursor = lower.find("convertto-securestring") + 22
+            while cursor < len(line) and line[cursor] in " \t":
+                cursor += 1
+            if lower.startswith("-string", cursor):
+                cursor += 7
+                while cursor < len(line) and line[cursor] in " \t":
+                    cursor += 1
+            if cursor < len(line) and line[cursor] in "\"'":
+                quote = line[cursor]
+                close = line.find(quote, cursor + 1)
+                if close > cursor:
+                    spans.append(
+                        (
+                            cursor + 1,
+                            close,
+                            "powershell_secure_string",
+                            line[cursor + 1 : close],
+                        )
+                    )
+            else:
+                end = self._read_value(line, cursor)
+                if end > cursor:
+                    spans.append(
+                        (cursor, end, "powershell_secure_string", line[cursor:end])
+                    )
+        elif word == "echo":
+            if "--password-stdin" in lower and "docker" in lower and "login" in lower:
+                cursor = lower.find("echo") + 4
+                while cursor < len(line) and line[cursor] in " \t":
+                    cursor += 1
+                if lower.startswith("-n", cursor):
+                    cursor += 2
+                    while cursor < len(line) and line[cursor] in " \t":
+                        cursor += 1
+                end = self._read_value(line, cursor)
+                if end > cursor:
+                    spans.append(
+                        (cursor, end, "docker_password_stdin", line[cursor:end])
+                    )
+        elif word == "net":
+            tokens = self._line_tokens(line)
+            if len(tokens) >= 3:
+                second = line[tokens[1][0] : tokens[1][1]].lower()
+                if (
+                    second == "user"
+                    and len(tokens) >= 5
+                    and not line[tokens[3][0] : tokens[3][1]].startswith("/")
+                ):
+                    start, end = tokens[3]
+                    value = line[start:end]
+                    if _is_meaningful_secret(value):
+                        spans.append((start, end, "windows_net_user", value))
+                elif second == "use":
+                    user_position = None
+                    for position, (start, end) in enumerate(tokens[2:], start=2):
+                        if line[start:end].lower().startswith("/user:"):
+                            user_position = position
+                            break
+                    if user_position is not None:
+                        if user_position + 1 < len(tokens):
+                            start, end = tokens[user_position + 1]
+                            value = line[start:end]
+                            if _is_meaningful_secret(value):
+                                spans.append(
+                                    (start, end, "windows_net_use_user", value)
+                                )
+                        elif user_position > 2:
+                            start, end = tokens[user_position - 1]
+                            value = line[start:end]
+                            if _is_meaningful_secret(value):
+                                spans.append((start, end, "windows_net_use", value))
+                    elif len(tokens) >= 4:
+                        start, end = tokens[2]
+                        value = line[start:end]
+                        if _is_meaningful_secret(value):
+                            spans.append((start, end, "windows_net_use", value))
+        elif word == "kubectl":
+            cursor = 0
+            marker = "--from-literal="
+            while True:
+                found = lower.find(marker, cursor)
+                if found < 0:
+                    break
+                value_start = found + len(marker)
+                equals = line.find("=", value_start)
+                if equals >= 0:
+                    end = self._read_value(line, equals + 1)
+                    if end > equals + 1:
+                        spans.append(
+                            (
+                                equals + 1,
+                                end,
+                                "kubectl_literal",
+                                line[equals + 1 : end],
+                            )
+                        )
+                cursor = found + 1
+        elif word == "wget":
+            span = self._flag_value_span(line, "--http-password")
+            if span is not None:
+                _, start, end = span
+                value = line[start:end]
+                if _is_meaningful_assignment_secret(value):
+                    spans.append((start, end, "long_password_flag", value))
+        if not spans:
+            return line, Counter()
+        return self._replace_line_span(line, spans)
+
+    def _scan_command(self, text: str, lower: str, index: int):
+        if not self._at_word_start(text, index):
+            return None
+        end_word = index
+        while end_word < len(text) and (
+            text[end_word].isalnum() or text[end_word] in "_-"
+        ):
+            end_word += 1
+        word = lower[index:end_word].replace("-", "")
+        if word not in self._COMMANDS:
+            return None
+        line_end = text.find("\n", index)
+        if line_end < 0:
+            line_end = len(text)
+        line = text[index:line_end]
+        replacement, counts = self._redact_command_line(line, word)
+        if replacement == line:
+            return None
+        return line_end, replacement, counts
+
+    def _yaml_line(self, line: str, name: str) -> Tuple[str, bool]:
+        newline = ""
+        body = line
+        if body.endswith("\r\n"):
+            newline, body = "\r\n", body[:-2]
+        elif body.endswith("\n"):
+            newline, body = "\n", body[:-1]
+        stripped = body.strip()
+        if not stripped or stripped.startswith("#"):
+            return line, False
+        unquoted = stripped.strip("\"'")
+        if is_placeholder(unquoted) or _starts_with_placeholder(unquoted):
+            return line, False
+        leading = body[: len(body) - len(body.lstrip())]
+        rest = body[len(leading) :]
+        if rest.startswith("- "):
+            raw = rest[2:]
+            value = raw.strip()
+            if value.startswith("&") and " " in value:
+                value = value.split(" ", 1)[1]
+            if is_placeholder(value.strip("\"'")) or _starts_with_placeholder(value.strip("\"'")):
+                return line, False
+            if value and not is_placeholder(value) and _is_meaningful_assignment_secret(value):
+                prefix = leading + "- " + raw[: len(raw) - len(raw.lstrip())]
+                return prefix + self._emit(name, value) + newline, True
+            return line, False
+        key_end = rest.find(":")
+        if key_end > 0:
+            after = rest[key_end + 1 :]
+            value = after.strip()
+            if value.startswith("&") and " " in value:
+                value = value.split(" ", 1)[1]
+            if is_placeholder(value.strip("\"'")) or _starts_with_placeholder(value.strip("\"'")):
+                return line, False
+            if not value or value in {"|", ">", "|-", ">-", "|+", ">+"}:
+                return line, False
+            if _is_meaningful_assignment_secret(value):
+                prefix = leading + rest[: key_end + 1]
+                prefix += after[: len(after) - len(after.lstrip())]
+                return prefix + self._emit(name, value) + newline, True
+            return line, False
+        if is_placeholder(rest.strip("\"'")) or _starts_with_placeholder(rest.strip("\"'")):
+            return line, False
+        if _is_meaningful_assignment_secret(rest):
+            return leading + self._emit(name, rest) + newline, True
+        return line, False
+
+    def _scan_yaml(self, text: str, lower: str, index: int):
+        if index > 0 and text[index - 1] != "\n":
+            return None
+        line_start = index
+        cursor = index
+        while cursor < len(text) and text[cursor] in " \t":
+            cursor += 1
+        key_start = cursor
+        key_end = self._read_key(text, key_start)
+        if key_end == key_start:
+            return None
+        key = text[key_start:key_end]
+        normalized_key = key.strip().strip("\"'").lower()
+        if normalized_key in self._HEADER_NAMES:
+            return None
+        k8s_data = (
+            normalized_key in {"data", "stringdata"}
+            and "kind: secret" in lower[:index]
+        )
+        if not _is_secret_key(key) and not k8s_data:
+            return None
+        cursor = key_end
+        while cursor < len(text) and text[cursor] in " \t":
+            cursor += 1
+        if cursor >= len(text) or text[cursor] != ":":
+            return None
+        cursor += 1
+        while cursor < len(text) and text[cursor] in " \t":
+            cursor += 1
+        line_end = text.find("\n", cursor)
+        if line_end < 0:
+            line_end = len(text)
+        rest = text[cursor:line_end]
+        indent = key_start - line_start
+        name = (
+            "k8s_secret"
+            if k8s_data
+            else (
+                "yaml_block_secret"
+                if rest.strip().startswith(("|", ">"))
+                else "yaml_secret_block"
+            )
+        )
+        if rest.strip() and not rest.strip().startswith(("|", ">")):
+            value = rest.strip()
+            if value.startswith("&") and " " in value:
+                value = value.split(" ", 1)[1]
+            if value.startswith("***"):
+                stars_end = cursor + len(rest) - len(rest.lstrip())
+                while stars_end < len(text) and text[stars_end] == "*":
+                    stars_end += 1
+                return (
+                    stars_end,
+                    text[index:cursor]
+                    + self._emit("password_assignment", text[cursor:stars_end]),
+                    Counter({"password_assignment": 1}),
                 )
-                if not nested_counts:
-                    return match.group(0)
-                counts.update(nested_counts)
-                prefix = match.group(0)[: match.start("block") - match.start(0)]
-                return prefix + nested_text
-            block = "".join(_line(line) for line in match.group("block").splitlines(True))
-            prefix = match.group(0)[: match.start("block") - match.start(0)]
-            return prefix + block
+            if is_placeholder(value.strip("\"'")) or _starts_with_placeholder(value.strip("\"'")):
+                return line_end, text[index:line_end]
+            if value[:1] in "\"'" and value.count(value[0]) == 1:
+                close = text.find(value[0], cursor + 1)
+                if close > cursor:
+                    secret = text[cursor + 1 : close]
+                    if _is_meaningful_assignment_secret(secret):
+                        return close + 1, (
+                            text[index:cursor]
+                            + value[0]
+                            + self._emit(name, secret)
+                            + value[0]
+                        )
+            if not _is_meaningful_assignment_secret(value):
+                block_end = line_end
+                while block_end < len(text):
+                    next_end = text.find("\n", block_end + 1)
+                    if next_end < 0:
+                        next_end = len(text)
+                    line = text[block_end + 1 : next_end]
+                    if line.strip() and (len(line) - len(line.lstrip()) <= indent):
+                        break
+                    block_end = next_end
+                return block_end, text[index:block_end]
+            value_start = cursor + len(rest) - len(rest.lstrip())
+            block_end = line_end
+            while block_end < len(text):
+                next_end = text.find("\n", block_end + 1)
+                if next_end < 0:
+                    next_end = len(text)
+                line = text[block_end + 1 : next_end]
+                if line.strip() and (len(line) - len(line.lstrip()) <= indent):
+                    break
+                block_end = next_end
+            output = [text[index:value_start] + self._emit(name, value)]
+            for line in text[line_end:block_end].splitlines(True):
+                replaced, line_changed = self._yaml_line(line, name)
+                output.append(replaced)
+            return block_end, "".join(output)
+        block_end = line_end
+        while block_end < len(text):
+            next_end = text.find("\n", block_end + 1)
+            if next_end < 0:
+                next_end = len(text)
+            line = text[block_end + 1 : next_end]
+            if line.strip() and (len(line) - len(line.lstrip()) <= indent):
+                break
+            block_end = next_end
+        output = [text[index:line_end]]
+        changed = 0
+        for line in text[line_end:block_end].splitlines(True):
+            replaced, line_changed = self._yaml_line(line, name)
+            output.append(replaced)
+            changed += int(line_changed)
+        if not changed:
+            return block_end, "".join(output)
+        return block_end, "".join(output), Counter({name: changed})
 
-        return _YAML_SECRET_BLOCK_RE.sub(_sub, text), dict(counts)
+    def _scan_env_command(self, text: str, lower: str, index: int):
+        if lower.startswith("$env:", index):
+            cursor = index + 5
+        else:
+            if not self._at_word_start(text, index):
+                return None
+            end_word = index
+            while end_word < len(text) and (
+                text[end_word].isalnum() or text[end_word] == "_"
+            ):
+                end_word += 1
+            word = lower[index:end_word]
+            if word not in {"set", "setx", "export"}:
+                return None
+            cursor = end_word
+        while cursor < len(text) and text[cursor] in " \t":
+            cursor += 1
+        key_start = cursor
+        key_end = self._read_key(text, key_start)
+        if key_end == key_start or not _is_secret_key(text[key_start:key_end]):
+            return None
+        cursor = key_end
+        while cursor < len(text) and text[cursor] in " \t":
+            cursor += 1
+        if cursor < len(text) and text[cursor] == "=":
+            cursor += 1
+            while cursor < len(text) and text[cursor] in " \t":
+                cursor += 1
+        if cursor >= len(text):
+            return None
+        if text[cursor] in "\"'":
+            quote = text[cursor]
+            close = text.find(quote, cursor + 1)
+            if close < 0:
+                return None
+            value = text[cursor + 1 : close]
+            if not _is_meaningful_env_secret(value):
+                return None
+            return close + 1, (
+                text[index:cursor]
+                + quote
+                + self._emit("env_secret_assignment", value)
+                + quote
+            )
+        value_end = text.find("\n", cursor)
+        if value_end < 0:
+            value_end = len(text)
+        value = text[cursor:value_end].strip()
+        if not value or not _is_meaningful_env_secret(value):
+            return None
+        return value_end, text[index:cursor] + self._emit(
+            "env_secret_assignment", value
+        )
 
-    def _replace(
-        self, pattern: Pattern, match: "re.Match[str]", stable_identity: bool = False
-    ) -> str:
-        if _inside_placeholder(match):
-            return match.group(0)
-        if pattern.context is not None and not pattern.context(match):
-            return match.group(0)
-        groupdict = match.groupdict()
-        quote = ""
-        if "secret" in groupdict and groupdict["secret"] is not None:
-            secret = groupdict["secret"]
-            if len(secret) >= 2 and secret[0] in "\"'" and secret[-1] == secret[0]:
-                quote, secret = secret[0], secret[1:-1]
-            if is_placeholder(secret) or _starts_with_placeholder(secret):
-                return match.group(0)
+    def _scan_assignment(self, text: str, lower: str, index: int):
+        if not self._at_word_start(text, index):
+            return None
+        key_end = self._read_key(text, index)
+        if key_end == index:
+            return None
+        key = text[index:key_end]
+        normalized = unquote(key).strip().strip("\"'").lower()
+        if normalized in self._HEADER_NAMES:
+            return None
+        if not _is_secret_key(key):
+            return None
+        cursor = key_end
+        while cursor < len(text) and text[cursor] in " \t":
+            cursor += 1
+        if text.startswith("=", cursor) or text.startswith(":", cursor):
+            cursor += 1
+        elif lower.startswith("%3d", cursor):
+            cursor += 3
         else:
-            secret = match.group(0)
-        if pattern.validator is not None and not pattern.validator(secret):
-            return match.group(0)
-        if stable_identity and pattern.name in IDENTITY_PATTERNS:
-            placeholder = quote + self._stable_placeholder(pattern.name, secret) + quote
+            return None
+        while cursor < len(text) and text[cursor] in " \t":
+            cursor += 1
+        if cursor < len(text) and text[cursor] == "\n":
+            next_start = cursor + 1
+            while next_start < len(text) and text[next_start] in " \t":
+                next_start += 1
+            if next_start < len(text) and text[next_start] != "\n":
+                cursor = next_start
+        if cursor >= len(text):
+            return None
+        if text[cursor] in "\"'":
+            quote = text[cursor]
+            close = text.find(quote, cursor + 1)
+            if close < 0:
+                return None
+            value = text[cursor + 1 : close]
+            if not _is_meaningful_assignment_secret(value):
+                return None
+            return close + 1, (
+                text[index:cursor]
+                + quote
+                + self._emit("password_assignment", value)
+                + quote
+            )
+        if text.startswith("***", cursor):
+            end = cursor
+            while end < len(text) and text[end] == "*":
+                end += 1
+            return end, text[index:cursor] + self._emit(
+                "password_assignment", text[cursor:end]
+            )
+        normalized = unquote(key).strip().strip("\"'").lower()
+        env_style = (
+            "_" in normalized
+            or normalized.isupper()
+            or normalized in {"pwd", "oldpwd"}
+        )
+        if env_style:
+            value_end = text.find("\n", cursor)
+            if value_end < 0:
+                value_end = len(text)
+            value = text[cursor:value_end].strip()
+            if not value or is_placeholder(value):
+                return None
+            if normalized in {"pwd", "oldpwd"} and value.startswith("/"):
+                return None
+            if not _is_meaningful_env_secret(value):
+                return None
+            name = "bare_env_secret_assignment"
+            if normalized == "aws_secret_access_key":
+                name = "aws_secret_key"
         else:
-            placeholder = quote + self._placeholder(pattern.name, secret) + quote
-        if pattern.preserve_prefix and "secret" in groupdict:
-            start, end = match.span("secret")
-            relative = (start - match.start(), end - match.start())
-            whole = match.group(0)
-            return whole[: relative[0]] + placeholder + whole[relative[1] :]
-        return placeholder
+            value_end = text.find("\n", cursor)
+            if value_end < 0:
+                value_end = len(text)
+            value = text[cursor:value_end].strip()
+            if not value or is_placeholder(value):
+                return None
+            if self._known_token_at(text, lower, cursor):
+                return None
+            if normalized == "pass" and value.isdigit():
+                return None
+            if not _is_meaningful_assignment_secret(value):
+                return None
+            name = (
+                "passphrase_assignment"
+                if normalized == "passphrase"
+                else "password_assignment"
+            )
+            if normalized == "aws_secret_access_key":
+                name = "aws_secret_key"
+        return value_end, text[index:cursor] + self._emit(name, value)
+
+    def _scan_bare_auth(self, text: str, lower: str, index: int):
+        if not self._at_word_start(text, index):
+            return None
+        if lower.startswith("bearer", index):
+            end_word = index + 6
+            if end_word < len(text) and self._is_word_char(text[end_word]):
+                return None
+            cursor = end_word
+            while cursor < len(text) and text[cursor] in " \t":
+                cursor += 1
+            end = self._read_token(text, cursor, "._~+/=-")
+            token = text[cursor:end]
+            if len(token) >= 5 and token.lower() not in {
+                "of",
+                "the",
+                "authentication",
+                "token",
+                "plan",
+                "training",
+                "news",
+            }:
+                return end, text[index:cursor] + self._emit("bearer_token", token)
+            return None
+        if lower.startswith("basic", index):
+            end_word = index + 5
+            if end_word < len(text) and self._is_word_char(text[end_word]):
+                return None
+            cursor = end_word
+            while cursor < len(text) and text[cursor] in " \t":
+                cursor += 1
+            end = self._read_value(text, cursor)
+            token = text[cursor:end]
+            if not token or " " in token:
+                return None
+            if _is_basic_credential(token) or not token.isalpha():
+                return end, text[index:cursor] + self._emit("basic_auth", token)
+        return None
+
+    def _scan_pii(self, text: str, index: int, active: frozenset, stable: bool):
+        char = text[index]
+        if "email" in active and (char.isalnum() or char in "._%+-"):
+            if index == 0 or not (
+                text[index - 1].isalnum() or text[index - 1] in "._%+-"
+            ):
+                cursor = index
+                while cursor < len(text) and (
+                    text[cursor].isalnum() or text[cursor] in "._%+-"
+                ):
+                    cursor += 1
+                if cursor < len(text) and text[cursor] == "@":
+                    end = cursor + 1
+                    while end < len(text) and (
+                        text[end].isalnum() or text[end] in ".-"
+                    ):
+                        end += 1
+                    candidate = text[index:end]
+                    _, _, domain = candidate.partition("@")
+                    suffix = domain.rsplit(".", 1)[-1] if "." in domain else ""
+                    if suffix.isalpha() and len(suffix) >= 2:
+                        return index, end, self._emit("email", candidate, stable=stable)
+        if char.isdigit() and index > 0 and text[index - 1].isdigit():
+            return None
+        if char.isdigit() and "ssn" in active and index + 11 <= len(text):
+            candidate = text[index : index + 11]
+            if re.fullmatch(r"\d{3}-\d{2}-\d{4}", candidate):
+                return index, index + 11, self._emit("ssn", candidate)
+        if char.isdigit() and "phone" in active:
+            end = index
+            while end < len(text) and (text[end].isdigit() or text[end] in "-. ()+"):
+                end += 1
+            candidate = text[index:end]
+            digits = "".join(c for c in candidate if c.isdigit())
+            if candidate.count(".") < 3 and len(digits) in {10, 11} and any(
+                c in "-. " for c in candidate
+            ):
+                return index, end, self._emit("phone", candidate)
+        if char.isdigit() and "credit_card" in active:
+            end = index
+            while end < len(text) and (text[end].isdigit() or text[end] in " -"):
+                end += 1
+            candidate = text[index:end].strip()
+            if _luhn(candidate):
+                return index, end, self._emit("credit_card", candidate)
+        if char.isdigit() and "ipv4" in active:
+            end = index
+            while end < len(text) and (text[end].isdigit() or text[end] == "."):
+                end += 1
+            candidate = text[index:end]
+            if _is_ipv4(candidate):
+                return index, end, self._emit("ipv4", candidate, stable=stable)
+        if char in "0123456789abcdefABCDEF:" and "ipv6" in active:
+            end = index
+            while end < len(text) and (
+                text[end].isdigit() or text[end] in "abcdefABCDEF:"
+            ):
+                end += 1
+            candidate = text[index:end]
+            if _is_ipv6(candidate):
+                return index, end, self._emit("ipv6", candidate, stable=stable)
+        return None
 
     def _apply(
         self, text: str, patterns: Sequence[Pattern], stable_identity: bool = False
     ) -> Tuple[str, Dict[str, int]]:
         if not text:
             return text, {}
+        lower = text.lower()
+        has_keyword = any(
+            word in lower
+            for word in (
+                "password",
+                "passwd",
+                "passphrase",
+                "pass",
+                "pwd",
+                "auth",
+                "sig",
+                "signature",
+                "samlresponse",
+                "accountkey",
+                "sharedaccesssignature",
+                "converttosecurestring",
+                "sk-proj",
+                "sk-",
+                "://",
+                "//",
+                "secret",
+                "token",
+                "api_key",
+                "apikey",
+                "authorization",
+                "cookie",
+                "bearer",
+                "basic",
+                "mysql",
+                "sshpass",
+                "curl",
+                "wget",
+                "docker",
+                "kubectl",
+                "net use",
+                "net user",
+                "aws_secret",
+                "github",
+                "glpat",
+                "sk_live",
+                "xox",
+                "aiza",
+                "eyj",
+                "-----begin",
+                "putty",
+                "akia",
+                "asia",
+                "ghp_",
+                "encryption",
+                "signing",
+                "private_key",
+                "secret_key",
+                "api_key",
+                "access_key",
+                "auth_token",
+                "session_token",
+                "refresh_token",
+                "client_secret",
+                "pgpassword",
+                "x-amz",
+                "aws_session",
+                "psexec",
+                "login",
+                "htpasswd",
+                "openssl",
+                "convertto-securestring",
+                "powershell",
+                "setx",
+                "$env:",
+                "accountkey",
+                "sharedaccesssignature",
+                "jdbc",
+                "redis",
+            )
+        )
+        has_email = "@" in text and "." in text
+        has_number_pii = any(char.isdigit() for char in text) and any(
+            char in text for char in "-. "
+        )
+        if not has_keyword and not has_email and not has_number_pii:
+            return text, {}
+        active = frozenset(pattern.name for pattern in patterns)
         counts: Counter = Counter()
-        result = text
-        for pattern in patterns:
-            if pattern.name == "cookie_header":
-                result, found = self._redact_cookie_headers(result)
-                counts.update(found)
-                result, found = self._redact_cookie_json(result)
-                counts.update(found)
+        output: List[str] = []
+        index = 0
+        length = len(text)
+        lower = text.lower()
+        while index < length:
+            if text[index] == "<":
+                placeholder = PLACEHOLDER_RE.match(text, index)
+                if placeholder:
+                    output.append(placeholder.group(0))
+                    index = placeholder.end()
+                    continue
+            found = None
+            pending: Counter = Counter()
+            if "private_key" in active:
+                found = self._scan_private_key(text, lower, index)
+            if found is None and "putty_private_key" in active:
+                found = self._scan_putty(text, lower, index)
+            if found is None and "aws_secret_word" in active:
+                found = self._scan_aws_secret_word(text, lower, index)
+            if found is None and active.intersection(
+                {
+                    "aws_access_key",
+                    "github_token",
+                    "gitlab_token",
+                    "slack_token",
+                    "jwt",
+                    "vendor_token",
+                }
+            ):
+                found = self._known_token_at(text, lower, index)
+            if found is None and "authorization_header" in active:
+                found = self._scan_header(text, lower, index)
+                if found is not None:
+                    pending = Counter(getattr(self, "_last_counts", Counter()))
+                    self._last_counts = Counter()
+            if found is None and "db_url" in active:
+                found = self._scan_url(text, lower, index)
+            if (
+                found is None
+                and "url_secret_param" in active
+                and text[index] in "?&#"
+            ):
+                found = self._scan_query(text, index)
+            if found is None and active.intersection(
+                {"env_secret_assignment"}
+            ):
+                found = self._scan_env_command(text, lower, index)
+            if found is None and active.intersection(
+                {
+                    "mysql_password",
+                    "sshpass_password",
+                    "curl_user_password",
+                    "login_password",
+                    "powershell_secure_string",
+                    "openssl_passout",
+                    "docker_password_stdin",
+                    "htpasswd_password",
+                    "kubectl_literal",
+                    "windows_net_user",
+                    "windows_net_use",
+                    "windows_net_use_user",
+                    "long_password_flag",
+                }
+            ):
+                found = self._scan_command(text, lower, index)
+                if found is not None and len(found) == 3:
+                    pending = found[2]
+                    found = found[:2]
+            if found is None and active.intersection(
+                {"yaml_block_secret", "yaml_secret_block", "k8s_secret"}
+            ):
+                found = self._scan_yaml(text, lower, index)
+                if found is not None and len(found) == 3:
+                    pending = found[2]
+                    found = found[:2]
+            if found is None and active.intersection(
+                {
+                    "password_assignment",
+                    "bare_env_secret_assignment",
+                    "passphrase_assignment",
+                    "aws_secret_key",
+                }
+            ):
+                found = self._scan_assignment(text, lower, index)
+            if found is None and "long_password_flag" in active:
+                found = self._scan_long_flag(text, lower, index)
+            if found is None and active.intersection({"bearer_token", "basic_auth"}):
+                found = self._scan_bare_auth(text, lower, index)
+            if found is None and active.intersection(IDENTITY_PATTERNS):
+                pii = self._scan_pii(text, index, active, stable_identity)
+                if pii is not None:
+                    start, end, replacement = pii
+                    if start == index:
+                        found = (end, replacement)
+            if found is not None:
+                end, replacement = found
+                original = text[index:end]
+                if replacement != original and not pending:
+                    name = getattr(self, "_last_emit_name", None)
+                    if name in active:
+                        pending[name] += 1
+                counts.update(pending)
+                output.append(replacement)
+                index = end
                 continue
-
-            if pattern.name == "k8s_secret":
-                result, found = self._redact_k8s_secret_data(result)
-                counts.update(found)
-                continue
-
-            if pattern.name == "yaml_secret_block":
-                result, found = self._redact_yaml_secret_blocks(result)
-                counts.update(found)
-                continue
-
-            def _sub(match: "re.Match[str]", pattern: Pattern = pattern) -> str:
-                replaced = self._replace(pattern, match, stable_identity=stable_identity)
-                if replaced != match.group(0):
-                    counts[pattern.name] += 1
-                return replaced
-
-            result = pattern.regex.sub(_sub, result)
-        return result, dict(counts)
+            output.append(text[index])
+            index += 1
+        return "".join(output), dict(counts)
 
     def redact_text(self, text: str) -> Tuple[str, Dict[str, int]]:
         parsed = self._parse_json_document(text)
@@ -1290,10 +2200,8 @@ class Redactor:
                         and item
                         and not is_placeholder(item)
                     ):
-                        cookie_value, found = _redact_cookie_value(
-                            item,
-                            set_cookie=lower == "set-cookie",
-                            make_placeholder=self._placeholder,
+                        cookie_value, found = self._redact_cookie_line(
+                            item, set_cookie=lower == "set-cookie"
                         )
                         if found:
                             counts["cookie_header"] += found

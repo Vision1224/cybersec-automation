@@ -17,7 +17,7 @@
 | Duplicates suppressed | 10 |
 | Findings | 14 |
 | Incidents | 5 |
-| Redactions applied | 29 |
+| Redactions applied | 30 |
 
 ### Findings by severity
 
@@ -230,8 +230,8 @@ Largest duplicate clusters:
 |---|---|
 | Redaction enabled | True |
 | Redaction mode | mask |
-| Redactions applied | 29 |
-| Redacted types | email (22), long_password_flag (2), secret_field (5) |
+| Redactions applied | 30 |
+| Redacted types | email (22), password_assignment (2), secret_field (6) |
 
 Sensitive values are replaced before the report is written. Detection fields (timestamps, users, addresses, process names) are preserved so findings remain actionable.
 

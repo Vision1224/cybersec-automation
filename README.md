@@ -249,6 +249,13 @@ Redaction runs during normalization, before anything is written or reported.
 
 Detected forms include:
 
+- the common credential shapes seen in review: `Authorization: Basic <base64>`,
+  `net user bob <password> /add`, `mysql -uroot -p<password> prod`,
+  `sshpass -p <password> ssh admin@host`, `curl -u bob:<password> https://intranet.example`,
+  URL query keys `token`, `key`, `sig`, `signature`, `code`, `session` and `sid`,
+  Azure storage `AccountKey=` / `SharedAccessSignature=` and SAS `sig=`,
+  `passphrase: <value>`, and `set` / `export` / `$env:` variables whose names end in
+  `PASSWORD`, `SECRET`, `TOKEN` or `KEY`;
 - private keys (including truncated PEM blocks, PGP private key blocks, case-insensitive
   or unusual headers such as `-----begin EC private key-----`, and PuTTY key files with
   `Private-Lines:`), AWS keys and session tokens, GitHub/GitLab/Slack tokens, Stripe,
@@ -307,8 +314,8 @@ secret key (for example `password=1234`) are still redacted.
 Redaction is **pattern based**. It recognizes the common forms above, but it is not a
 compliance control and can miss other credential formats. Review the artifacts before
 sharing them. The pattern set is written to stay linear on long unbroken input, including
-alternating runs such as `a-`, `a.`, `a_`, `a/`, `a=` and `a:` repeated to 100,000
-characters, so a single large event cannot stall the pipeline.
+alternating runs such as `a-`, `a.`, `a_`, `a/`, `a=` and `a:` repeated to
+1,000,000 (1 MiB) characters, so a single large event cannot stall the pipeline.
 
 Known limits: homoglyph or fullwidth key names, zero-width characters inside key names,
 base64-encoded config text, and a key name split across fields are not detected. These
