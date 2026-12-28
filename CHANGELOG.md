@@ -9,9 +9,10 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - `Authorization`, `Proxy-Authorization` and `X-Authorization` headers with a scheme the
-  redactor does not recognize now hide the credential token instead of passing it through;
-  this covers quoted values in `curl -H`, trailing context after the secret, and short
-  tokens.
+  redactor does not recognize now hide everything after the scheme word, including
+  digits-only values, multi-part credentials such as a signature, values shorter than
+  four characters, and quoted values in `curl -H`. A header whose whole value is a single
+  token with no scheme is hidden too; prose such as `Authorization: denied` stays readable.
 - Redaction is linear for any repeated short unit at 1 MiB, including `<password>`,
   `password`, `Bearer `, `--password `, `-----BEGIN `, `</password>` and `a1-`; scanner
   dispatch no longer walks every pattern at every character.

@@ -22,6 +22,15 @@ HIDDEN = [
     ("Authorization: CustomScheme short1", "short1"),
     ("upstream sent Authorization: CustomScheme FakeUnknown5 to the gateway", "FakeUnknown5"),
     ('curl -H "Authorization: CustomScheme FakeUnknown6" https://h.example', "FakeUnknown6"),
+    # Everything after an unknown scheme is the credential.
+    ("Authorization: CustomScheme 987654321", "987654321"),
+    (
+        "Authorization: CustomScheme id=FakeId123 signature=FakeSig456789",
+        "FakeSig456789",
+    ),
+    ("Authorization: FakeStandalone123", "FakeStandalone123"),
+    ("Authorization: CustomScheme Q9", "Q9"),
+    ("Proxy-Authorization: Whatever 246813579", "246813579"),
 ]
 
 UNCHANGED = [
