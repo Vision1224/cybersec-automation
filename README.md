@@ -249,15 +249,19 @@ Redaction runs during normalization, before anything is written or reported.
 
 Detected forms include:
 
-- private keys, AWS keys and session tokens, GitHub/Slack tokens, Stripe/OpenAI/Google
-  vendor keys, Slack webhook URLs, JWTs, bearer tokens and HTTP Basic
-  `Authorization` headers;
+- private keys (including truncated PEM blocks and PGP private key blocks), AWS keys and
+  session tokens, GitHub/Slack tokens, Stripe/OpenAI/Google vendor keys, Slack webhook
+  URLs, JWTs, bearer tokens and HTTP Basic credentials, including short values and bare
+  `Basic …` values such as `curl -H 'Basic …'`;
 - password, passphrase, API-key and secret assignments, including bare environment-style
   names such as `DB_PASSWORD=…`, `GITHUB_TOKEN=…`, `docker run -e NAME=…`, JSON/YAML keys
-  whose names end in `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`, `API_KEY`, `PRIVATE_KEY`,
-  `ACCESS_KEY` or `CREDENTIAL` (any case, camelCase or snake_case), quoted values and
-  values containing spaces, plus Windows `net user <name> <password> /add` and
+  whose names end in `PASSWORD`, `PASSWD`, `PASS`, `SECRET`, `TOKEN`, `API_KEY`,
+  `PRIVATE_KEY`, `PRIVATE_KEY_ID`, `ACCESS_KEY` or `CREDENTIAL` (any case, camelCase or
+  snake_case), quoted values and values containing spaces, YAML block scalars
+  (`password: |` / `password: >`), URL-encoded and form-encoded values
+  (`password%3D…`, `pass=…`), and Windows `net user <name> <password> /add` and
   `net use <share> <password> /user:<name>` commands;
+- a 40-character AWS secret after the word `secret` even without an `=` sign;
 - short `Authorization: Bearer …` / `Authorization: Token …` values and `X-Api-Key`-style
   headers;
 - `Cookie` and `Set-Cookie` header values, including JSON `Cookie`/`Set-Cookie` keys.
@@ -265,22 +269,33 @@ Detected forms include:
   `HttpOnly`, `Secure` and `SameSite` are kept;
 - inline passwords in `mysql -p…`, `sshpass -p …`, `psexec -p …`,
   `curl -u user:password`, `openssl -passout pass:…`,
-  `ConvertTo-SecureString … -AsPlainText` and container or registry `login` commands
-  (`-p`, `--password`, `--password=`);
+  `ConvertTo-SecureString … -AsPlainText`, `echo … | docker login --password-stdin`,
+  `htpasswd -b FILE USER …` and container or registry `login` commands (`-p`,
+  `--password`, `--password=`);
+- Kubernetes secrets in `kubectl create secret --from-literal=KEY=VALUE` and in the
+  `data:` / `stringData:` entries of YAML with `kind: Secret`;
 - credentials in database and service URLs (including `redis://:password@host` and
   passwords containing `/` or `@`), URL query parameters (`token`, `key`, `sig`,
-  `signature`, `code`, `session`, `sid`) and Azure storage connection strings or SAS
-  values (`AccountKey`, `SharedAccessSignature`, `sig`);
+  `signature`, `code`, `session`, `sid`, and vendor-prefixed forms such as
+  `X-Amz-Signature`), and Azure storage connection strings or SAS values (`AccountKey`,
+  `SharedAccessSignature`, `sig`);
 - credit cards (Luhn-validated), SSNs, emails and phone numbers. IP redaction is opt-in
   (`--redact-ips`).
 
 Booleans, small integers, port numbers and status words after a password or query key are
-left readable, so `secret: false`, `?code=200`, `-p 22` and `password: success` are not
-treated as secrets.
+left readable, and masked passwords do not consume trailing text. For example,
+`secret: false`, `?code=200`, `-p 22`, `password: success`,
+`passphrase: none configured`, `password: ******** rest of line`, `session=closed key=disk1`
+and `GET /login?session=expired&sig=` keep their ordinary text readable.
 
 Redaction is **pattern based**. It recognizes the common forms above, but it is not a
 compliance control and can miss other credential formats. Review the artifacts before
 sharing them.
+
+Known limits: homoglyph or fullwidth key names, zero-width characters inside key names,
+base64-encoded config text, and a key name split across fields are not detected. These
+forms are out of scope for the pattern set and must be handled by upstream data hygiene or
+a dedicated parser.
 
 Redaction is **idempotent** and cannot be disabled. Every sensitive pattern is applied to
 **every field**. Detection fields (`user`, `src_ip`, `event_type`, `event_id`, process

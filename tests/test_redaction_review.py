@@ -121,6 +121,76 @@ LEAK_CASES = [
         '{"cookie": "sid=FAKEJSONCOOKIELOWER"}',
         "FAKEJSONCOOKIELOWER",
     ),
+    ("basic_short", "Authorization: Basic YTpi", "YTpi"),
+    (
+        "basic_bare",
+        "curl -H 'Basic dXNlcjpwYXNz' https://intranet.example",
+        "dXNlcjpwYXNz",
+    ),
+    (
+        "aws_secret_word",
+        "secret wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    ),
+    (
+        "private_key_id",
+        '{"private_key_id": "FAKEPRIVATEKEYID"}',
+        "FAKEPRIVATEKEYID",
+    ),
+    (
+        "truncated_private_key",
+        "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAFAKETRUNCATED\n",
+        "MIIEowIBAAKCAQEAFAKETRUNCATED",
+    ),
+    (
+        "pgp_private_key",
+        "-----BEGIN PGP PRIVATE KEY BLOCK-----\nFAKEPGPBODY\n"
+        "-----END PGP PRIVATE KEY BLOCK-----",
+        "FAKEPGPBODY",
+    ),
+    (
+        "yaml_block_password",
+        "password: |\n  FAKEYAMLBLOCK\n",
+        "FAKEYAMLBLOCK",
+    ),
+    (
+        "yaml_block_secret_folded",
+        "secret: >\n  FAKEYAMLFOLDED\n",
+        "FAKEYAMLFOLDED",
+    ),
+    ("url_encoded_password", "password%3DFAKEURLENCODED", "FAKEURLENCODED"),
+    ("form_encoded_pass", "pass=FAKEFORMENCODED", "FAKEFORMENCODED"),
+    (
+        "x_amz_signature",
+        "https://bucket.s3.amazonaws.com/x?X-Amz-Signature=FAKEAMZSIG&X-Amz-Credential=AKIA",
+        "FAKEAMZSIG",
+    ),
+    (
+        "kubectl_literal",
+        "kubectl create secret generic demo --from-literal=API_KEY=FAKEKUBELITERAL",
+        "FAKEKUBELITERAL",
+    ),
+    (
+        "kubectl_literal_anykey",
+        "kubectl create secret generic demo --from-literal=ANYKEY=FAKEKUBEANY",
+        "FAKEKUBEANY",
+    ),
+    (
+        "k8s_secret_yaml",
+        "kind: Secret\nmetadata:\n  name: demo\ndata:\n"
+        "  username: FAKEK8SUSER\n  password: FAKEK8SPASS\n",
+        "FAKEK8SUSER",
+    ),
+    (
+        "docker_password_stdin",
+        "echo FAKESTDIN | docker login --password-stdin",
+        "FAKESTDIN",
+    ),
+    (
+        "htpasswd",
+        "htpasswd -b /etc/nginx/.htpasswd alice FAKEHTPASS",
+        "FAKEHTPASS",
+    ),
 ]
 
 OVER_REDACTION_CASES = [
@@ -131,6 +201,12 @@ OVER_REDACTION_CASES = [
     "mysql slow query took 3s -p filter",
     "secret: false",
     "user changed password: success",
+    "passphrase: none configured, see docs",
+    "Login page: --password flag deprecated",
+    "session=closed key=disk1",
+    "GET /login?session=expired&sig=",
+    "compass=north",
+    "bypass=true",
 ]
 
 
@@ -222,6 +298,7 @@ def test_json_secret_keys_are_redacted_but_identifiers_are_kept():
         "private_key": "FAKEJSONPRIVATE",
         "password": "FAKEJSONPASSWORD",
         "token": "FAKEJSONTOKEN",
+        "private_key_id": "FAKEJSONPRIVATEID",
         "secretId": "keep-me",
     }
     redacted = Redactor().redact_value(payload)
@@ -232,9 +309,37 @@ def test_json_secret_keys_are_redacted_but_identifiers_are_kept():
         "FAKEJSONPRIVATE",
         "FAKEJSONPASSWORD",
         "FAKEJSONTOKEN",
+        "FAKEJSONPRIVATEID",
     ):
         assert secret not in json.dumps(redacted)
     assert redacted["secretId"] == "keep-me"
+
+
+def test_k8s_secret_data_values_are_redacted_but_keys_kept():
+    text = (
+        "kind: Secret\nmetadata:\n  name: demo\ndata:\n"
+        "  username: FAKEK8SUSER2\n  password: FAKEK8SPASS2\n"
+        "stringData:\n  token: FAKEK8STOKEN2\n"
+    )
+    redacted, counts = Redactor().redact_text(text)
+    assert "FAKEK8SUSER2" not in redacted
+    assert "FAKEK8SPASS2" not in redacted
+    assert "FAKEK8STOKEN2" not in redacted
+    assert "username:" in redacted
+    assert "password:" in redacted
+    assert "token:" in redacted
+    assert counts["k8s_secret"] == 3
+
+
+def test_masked_password_does_not_eat_the_rest_of_the_line():
+    redactor = Redactor()
+    redacted, counts = redactor.redact_text("password: ******** rest of line")
+    assert "********" not in redacted
+    assert "rest of line" in redacted
+    assert counts["password_assignment"] == 1
+    again, second_counts = redactor.redact_text(redacted)
+    assert again == redacted
+    assert second_counts == {}
 
 
 def test_cookie_json_values_are_redacted_and_names_kept():

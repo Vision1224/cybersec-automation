@@ -11,6 +11,7 @@ Three modes are supported:
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import ipaddress
 import json
@@ -63,6 +64,7 @@ DEFAULT_SKIP_FIELDS = (
 DEFAULT_PATTERNS = (
     "private_key",
     "aws_secret_key",
+    "aws_secret_word",
     "aws_access_key",
     "github_token",
     "slack_token",
@@ -71,6 +73,8 @@ DEFAULT_PATTERNS = (
     "bearer_token",
     "basic_auth",
     "authorization_header",
+    "yaml_block_secret",
+    "k8s_secret",
     "password_assignment",
     "login_password",
     "passphrase_assignment",
@@ -84,6 +88,9 @@ DEFAULT_PATTERNS = (
     "curl_user_password",
     "powershell_secure_string",
     "openssl_passout",
+    "docker_password_stdin",
+    "htpasswd_password",
+    "kubectl_literal",
     "url_secret_param",
     "azure_storage_key",
     "db_url",
@@ -118,11 +125,16 @@ def _inside_placeholder(match: "re.Match[str]") -> bool:
             return True
     return False
 
+
+def _starts_with_placeholder(value: str) -> bool:
+    return bool(PLACEHOLDER_RE.match(value.strip()))
+
 # Dictionary keys whose whole value is treated as a secret regardless of format.
 SENSITIVE_KEYS = frozenset(
     {
         "password",
         "passwd",
+        "pass",
         "pwd",
         "secret",
         "token",
@@ -135,6 +147,9 @@ SENSITIVE_KEYS = frozenset(
         "access_key",
         "secret_key",
         "private_key",
+        "private_key_id",
+        "private-key-id",
+        "privatekeyid",
         "credentials",
         "session_token",
         "refresh_token",
@@ -146,6 +161,8 @@ SENSITIVE_KEYS = frozenset(
 _SECRET_KEY_SUFFIXES = (
     "password",
     "passwd",
+    "_pass",
+    "-pass",
     "pwd",
     "passphrase",
     "secret",
@@ -156,6 +173,9 @@ _SECRET_KEY_SUFFIXES = (
     "secretkey",
     "secret_key",
     "secret-key",
+    "privatekeyid",
+    "private_key_id",
+    "private-key-id",
     "privatekey",
     "private_key",
     "private-key",
@@ -169,9 +189,9 @@ _SECRET_KEY_SUFFIXES = (
 )
 
 _SECRET_KEY_PATTERN = (
-    r"[A-Za-z0-9_.-]*(?:password|passwd|pwd|passphrase|secret|token"
-    r"|api[_-]?key|apikey|secret[_-]?key|private[_-]?key|access[_-]?key"
-    r"|credentials?|_key|(?<![A-Za-z0-9])key)\b"
+    r"[A-Za-z0-9_.-]*(?:password|passwd|passphrase|(?<![A-Za-z0-9.])pass|pwd|secret|token"
+    r"|api[_-]?key|apikey|secret[_-]?key|private[_-]?key[_-]?id"
+    r"|private[_-]?key|access[_-]?key|credentials?|_key|(?-i:KEY))\b"
 )
 
 _BENIGN_SECRET_VALUES = frozenset(
@@ -195,6 +215,30 @@ _BENIGN_SECRET_VALUES = frozenset(
         "value",
         "enabled",
         "disabled",
+        "closed",
+        "expired",
+        "empty",
+        "unset",
+        "missing",
+        "absent",
+        "undefined",
+        "not",
+        "configured",
+        "flag",
+        "option",
+        "parameter",
+        "argument",
+        "switch",
+        "deprecated",
+        "stdin",
+        "prompt",
+        "help",
+        "|",
+        ">",
+        "|-",
+        ">-",
+        "|+",
+        ">+",
     }
 )
 
@@ -211,9 +255,25 @@ def _is_meaningful_secret(value: str) -> bool:
     lowered = cleaned.lower()
     if lowered in _BENIGN_SECRET_VALUES:
         return False
+    if re.fullmatch(r"[|>][-+]?[0-9]?", lowered):
+        return False
+    parts = lowered.split()
+    if len(parts) > 1 and parts[0] in _BENIGN_SECRET_VALUES:
+        return False
     if lowered.isdigit() and int(lowered) <= 65535:
         return False
     return True
+
+
+def _is_basic_credential(value: str) -> bool:
+    cleaned = value.strip().strip("\"'")
+    if len(cleaned) < 4:
+        return False
+    try:
+        decoded = base64.b64decode(cleaned, validate=True)
+    except (ValueError, TypeError):
+        return False
+    return b":" in decoded
 
 
 def _luhn(candidate: str) -> bool:
@@ -266,6 +326,18 @@ _COOKIE_JSON_RE = re.compile(
 )
 _COOKIE_PAIR_RE = re.compile(r"(?P<name>[^=;\s]+)=(?P<value>[^;\s]*)")
 
+_K8S_KIND_RE = re.compile(
+    r"(?im)^[ \t]*kind\s*:\s*[\"']?(?P<kind>[A-Za-z]+)[\"']?\s*(?:#.*)?$"
+)
+_K8S_DATA_BLOCK_RE = re.compile(
+    r"(?im)^(?P<indent>[ \t]*)(?P<key>data|stringData)\s*:\s*(?:#.*)?\r?\n"
+    r"(?P<block>(?:(?P=indent)[ \t]+[^\r\n]*(?:\r?\n|$))*)"
+)
+_K8S_ENTRY_RE = re.compile(
+    r"(?m)^(?P<lead>[ \t]+)(?P<key>[^\s:#][^:\r\n]*):"
+    r"(?P<sep>[ \t]*)(?P<value>[^\r\n]*)$"
+)
+
 
 def _redact_cookie_value(
     value: str,
@@ -306,7 +378,8 @@ _PATTERNS: Dict[str, Pattern] = {
     "private_key": Pattern(
         "private_key",
         re.compile(
-            r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+            r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+            r"(?:.*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|.*\Z)",
             re.DOTALL,
         ),
     ),
@@ -314,6 +387,15 @@ _PATTERNS: Dict[str, Pattern] = {
         "aws_secret_key",
         re.compile(
             r"(?i)aws_secret_access_key\s*[=:]\s*[\"']?(?P<secret>[A-Za-z0-9/+=]{40})[\"']?"
+        ),
+        preserve_prefix=True,
+    ),
+    "aws_secret_word": Pattern(
+        "aws_secret_word",
+        re.compile(
+            r"(?i)\bsecret\b\s+"
+            r"(?P<secret>\"[A-Za-z0-9/+=]{40}\"|'[A-Za-z0-9/+=]{40}'"
+            r"|[A-Za-z0-9/+=]{40})(?![A-Za-z0-9/+=])"
         ),
         preserve_prefix=True,
     ),
@@ -351,11 +433,9 @@ _PATTERNS: Dict[str, Pattern] = {
     ),
     "basic_auth": Pattern(
         "basic_auth",
-        re.compile(
-            r"(?i)\b(?:Proxy-)?Authorization\s*:\s*Basic\s+"
-            r"(?P<secret>[A-Za-z0-9+/=]{8,})"
-        ),
+        re.compile(r"(?i)\bBasic\s+(?P<secret>[A-Za-z0-9+/=]{4,})"),
         preserve_prefix=True,
+        validator=_is_basic_credential,
     ),
     "authorization_header": Pattern(
         "authorization_header",
@@ -368,8 +448,20 @@ _PATTERNS: Dict[str, Pattern] = {
     "password_assignment": Pattern(
         "password_assignment",
         re.compile(
-            r"(?i)(?P<key>[\"']?" + _SECRET_KEY_PATTERN + r"[\"']?)\s*[=:]\s*"
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|[^\n,;&}]+)"
+            r"(?i)(?P<key>[\"']?" + _SECRET_KEY_PATTERN + r"[\"']?)\s*"
+            r"(?:[=:]|%3[Dd])\s*"
+            r"(?P<secret>\"[^\"]*\"|'[^']*'|\*+(?=\s|$)|[^\n,;&}]+)"
+        ),
+        preserve_prefix=True,
+        validator=_is_meaningful_secret,
+    ),
+    "yaml_block_secret": Pattern(
+        "yaml_block_secret",
+        re.compile(
+            r"(?im)^(?P<prefix>[ \t]*[\"']?" + _SECRET_KEY_PATTERN + r"[\"']?"
+            r"[ \t]*:[ \t]*[|>][-+]?[0-9]?[ \t]*(?:#.*)?\r?\n"
+            r"(?:[ \t]*\r?\n)*(?P<indent>[ \t]+))"
+            r"(?P<secret>[^\r\n]*(?:\r?\n(?:[ \t]+[^\r\n]*)?)*)"
         ),
         preserve_prefix=True,
         validator=_is_meaningful_secret,
@@ -472,10 +564,40 @@ _PATTERNS: Dict[str, Pattern] = {
         ),
         preserve_prefix=True,
     ),
+    "docker_password_stdin": Pattern(
+        "docker_password_stdin",
+        re.compile(
+            r"(?i)\becho\s+(?:-n\s+)?"
+            r"(?P<secret>\"[^\"]*\"|'[^']*'|[^\s|]+)"
+            r"\s*\|\s*docker\s+login\b[^\n]*--password-stdin"
+        ),
+        preserve_prefix=True,
+        validator=_is_meaningful_secret,
+    ),
+    "htpasswd_password": Pattern(
+        "htpasswd_password",
+        re.compile(
+            r"(?i)\bhtpasswd\b[^\n]*?\s-[A-Za-z]*b[A-Za-z]*"
+            r"(?:\s+-[A-Za-z]+)*\s+(?P<file>\S+)\s+(?P<user>\S+)\s+"
+            r"(?P<secret>\"[^\"]*\"|'[^']*'|\S+)"
+        ),
+        preserve_prefix=True,
+    ),
+    "kubectl_literal": Pattern(
+        "kubectl_literal",
+        re.compile(
+            r"(?i)\b--from-literal(?:=|\s+)"
+            r"(?P<key>[A-Za-z0-9_.-]+)="
+            r"(?P<secret>\"[^\"]*\"|'[^']*'|\S+)"
+        ),
+        preserve_prefix=True,
+    ),
+    "k8s_secret": Pattern("k8s_secret", re.compile(r"(?!)")),
     "url_secret_param": Pattern(
         "url_secret_param",
         re.compile(
-            r"(?i)(?P<prefix>[?&](?:token|key|sig|signature|code|session|sid)=)"
+            r"(?i)(?P<prefix>[?&](?:[A-Za-z0-9_.-]+-)?"
+            r"(?:token|key|signature|sig|code|session|sid)=)"
             r"(?P<secret>[^&#;\s\"']+)"
         ),
         preserve_prefix=True,
@@ -652,6 +774,41 @@ class Redactor:
 
         return _COOKIE_JSON_RE.sub(_sub, text), dict(counts)
 
+    def _redact_k8s_secret_data(self, text: str) -> Tuple[str, Dict[str, int]]:
+        kinds = list(_K8S_KIND_RE.finditer(text))
+        if not kinds:
+            return text, {}
+        counts: Counter = Counter()
+
+        def _sub(match: "re.Match[str]") -> str:
+            last_kind = None
+            for kind in kinds:
+                if kind.start() < match.start():
+                    last_kind = kind
+                else:
+                    break
+            if last_kind is None or last_kind.group("kind").lower() != "secret":
+                return match.group(0)
+
+            def _entry(entry: "re.Match[str]") -> str:
+                value = entry.group("value")
+                if not value or is_placeholder(value) or "***" in value:
+                    return entry.group(0)
+                counts["k8s_secret"] += 1
+                return (
+                    entry.group("lead")
+                    + entry.group("key")
+                    + ":"
+                    + entry.group("sep")
+                    + self._placeholder("k8s_secret", value)
+                )
+
+            redacted_block = _K8S_ENTRY_RE.sub(_entry, match.group("block"))
+            prefix = match.group(0)[: match.start("block") - match.start(0)]
+            return prefix + redacted_block
+
+        return _K8S_DATA_BLOCK_RE.sub(_sub, text), dict(counts)
+
     def _replace(
         self, pattern: Pattern, match: "re.Match[str]", stable_identity: bool = False
     ) -> str:
@@ -665,7 +822,7 @@ class Redactor:
             secret = groupdict["secret"]
             if len(secret) >= 2 and secret[0] in "\"'" and secret[-1] == secret[0]:
                 quote, secret = secret[0], secret[1:-1]
-            if is_placeholder(secret):
+            if is_placeholder(secret) or _starts_with_placeholder(secret):
                 return match.group(0)
         else:
             secret = match.group(0)
@@ -694,6 +851,11 @@ class Redactor:
                 result, found = self._redact_cookie_headers(result)
                 counts.update(found)
                 result, found = self._redact_cookie_json(result)
+                counts.update(found)
+                continue
+
+            if pattern.name == "k8s_secret":
+                result, found = self._redact_k8s_secret_data(result)
                 counts.update(found)
                 continue
 
