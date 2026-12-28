@@ -548,6 +548,9 @@ _IPV4_RUN = re.compile(r"[0-9.]{1,%d}" % (_IPV4_MAX + 1))
 _IPV6_MAX = 45
 _IPV6_RUN = re.compile(r"[0-9a-fA-F:]{1,%d}" % (_IPV6_MAX + 1))
 # At least four digits within the next 32 characters of phone/card punctuation.
+# A "<...>" span inside a URL or query value (a placeholder): no "<" inside, bounded.
+_ANGLE_SPAN = re.compile(r"<[^<>]{0,256}>")
+_XML_TAG = re.compile(r"<[^<>]{0,4096}>")
 _CONTAINER_VALUE = re.compile(r"[^,)\]}\r\n]*")
 _QUERY_KEY = re.compile(r"[^= \t\r\n&?#]*")
 _SSN_RE = re.compile(r"\d{3}-\d{2}-\d{4}")
@@ -856,9 +859,12 @@ class Redactor:
     def _scan_xml(self, text: str, lower: str, index: int):
         if text[index] != "<":
             return None
-        tag_end = text.find(">", index + 1)
-        if tag_end < 0:
+        # A tag holds no "<" and is bounded, so a line of many "<" without ">" no
+        # longer searches the rest of the line from each one (that was O(n^2)).
+        tag_match = _XML_TAG.match(text, index)
+        if tag_match is None:
             return None
+        tag_end = tag_match.end() - 1
         tag = text[index + 1 : tag_end].strip()
         if not tag:
             return None
@@ -1161,9 +1167,9 @@ class Redactor:
             key = text[cursor + 1 : equals]
             value_end = equals + 1
             if value_end < length and text[value_end] == "<":
-                close = text.find(">", value_end)
-                if close >= 0:
-                    value_end = close + 1
+                bracket = _ANGLE_SPAN.match(text, value_end)
+                if bracket is not None:
+                    value_end = bracket.end()
             if value_end == equals + 1 or text[value_end - 1] != ">":
                 while value_end < length and text[value_end] not in "&# \t\r\n\"')>":
                     value_end += 1
@@ -1252,9 +1258,9 @@ class Redactor:
         end = index
         while end < len(text) and text[end] not in " \t\r\n\"')>":
             if text[end] == "<":
-                close = text.find(">", end)
-                if close >= 0:
-                    end = close + 1
+                bracket = _ANGLE_SPAN.match(text, end)
+                if bracket is not None:
+                    end = bracket.end()
                     continue
             end += 1
         replacement, _ = self._redact_query_text(text[index:end])
