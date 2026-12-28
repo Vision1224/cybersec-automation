@@ -249,19 +249,34 @@ Redaction runs during normalization, before anything is written or reported.
 
 Detected forms include:
 
-- private keys, AWS keys, GitHub/Slack tokens, JWTs, bearer tokens and HTTP Basic
+- private keys, AWS keys and session tokens, GitHub/Slack tokens, Stripe/OpenAI/Google
+  vendor keys, Slack webhook URLs, JWTs, bearer tokens and HTTP Basic
   `Authorization` headers;
-- password, passphrase, API-key and secret assignments, including JSON key/value pairs,
-  `set`/`setx`/`export`/`$env:` variables whose names end in `PASSWORD`, `PASSWD`, `SECRET`,
-  `TOKEN` or `KEY`, and Windows `net user <name> <password> /add` commands;
-- `Cookie` and `Set-Cookie` header values (cookie names are kept);
-- inline passwords in `mysql -p…`, `sshpass -p …`, `curl -u user:password` and container or
-  registry `login` commands (`-p`, `--password`, `--password=`);
-- credentials in database URLs, URL query parameters (`token`, `key`, `sig`, `signature`,
-  `code`, `session`, `sid`) and Azure storage connection strings or SAS values
-  (`AccountKey`, `SharedAccessSignature`, `sig`);
+- password, passphrase, API-key and secret assignments, including bare environment-style
+  names such as `DB_PASSWORD=…`, `GITHUB_TOKEN=…`, `docker run -e NAME=…`, JSON/YAML keys
+  whose names end in `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`, `API_KEY`, `PRIVATE_KEY`,
+  `ACCESS_KEY` or `CREDENTIAL` (any case, camelCase or snake_case), quoted values and
+  values containing spaces, plus Windows `net user <name> <password> /add` and
+  `net use <share> <password> /user:<name>` commands;
+- short `Authorization: Bearer …` / `Authorization: Token …` values and `X-Api-Key`-style
+  headers;
+- `Cookie` and `Set-Cookie` header values, including JSON `Cookie`/`Set-Cookie` keys.
+  Cookie names are kept; `Set-Cookie` attributes such as `Path`, `Domain`, `Expires`,
+  `HttpOnly`, `Secure` and `SameSite` are kept;
+- inline passwords in `mysql -p…`, `sshpass -p …`, `psexec -p …`,
+  `curl -u user:password`, `openssl -passout pass:…`,
+  `ConvertTo-SecureString … -AsPlainText` and container or registry `login` commands
+  (`-p`, `--password`, `--password=`);
+- credentials in database and service URLs (including `redis://:password@host` and
+  passwords containing `/` or `@`), URL query parameters (`token`, `key`, `sig`,
+  `signature`, `code`, `session`, `sid`) and Azure storage connection strings or SAS
+  values (`AccountKey`, `SharedAccessSignature`, `sig`);
 - credit cards (Luhn-validated), SSNs, emails and phone numbers. IP redaction is opt-in
   (`--redact-ips`).
+
+Booleans, small integers, port numbers and status words after a password or query key are
+left readable, so `secret: false`, `?code=200`, `-p 22` and `password: success` are not
+treated as secrets.
 
 Redaction is **pattern based**. It recognizes the common forms above, but it is not a
 compliance control and can miss other credential formats. Review the artifacts before

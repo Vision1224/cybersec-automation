@@ -8,13 +8,23 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- Redaction now covers HTTP Basic authorization headers, `net user` password changes,
-  `Cookie`/`Set-Cookie` header values, inline `mysql`/`sshpass`/`curl` credentials,
-  container and registry `login` password flags (`-p`, `--password`, `--password=`), URL
-  query secrets (`token`, `key`, `sig`, `signature`, `code`, `session`, `sid`), Azure
-  storage keys and SAS values, passphrases and `set`/`setx`/`export`/`$env:` variables
-  ending in `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN` or `KEY`, so those values no longer
-  reach events, findings, incidents or reports.
+- Redaction now covers HTTP Basic and short Bearer/Token authorization headers,
+  `X-Api-Key`-style headers, bare environment assignments (`DB_PASSWORD=…`,
+  `GITHUB_TOKEN=…`), `docker run -e`, JSON/YAML secret keys, quoted and multi-word
+  passwords, vendor keys (Stripe, OpenAI, Google, Slack webhooks, AWS session tokens),
+  URL userinfo such as `redis://:password@host` (including `/` and `@` in passwords),
+  `Cookie`/`Set-Cookie` values and JSON cookie keys (keeping cookie names and Set-Cookie
+  attributes), `net user`/`net use`, `psexec -p`, `ConvertTo-SecureString` and
+  `openssl -passout`, inline `mysql`/`sshpass`/`curl` credentials, container and registry
+  `login` password flags, URL query secrets, Azure storage keys and SAS values, and
+  `set`/`setx`/`export`/`$env:` variables ending in `PASSWORD`, `PASSWD`, `SECRET`,
+  `TOKEN`, `API_KEY`, `PRIVATE_KEY`, `ACCESS_KEY` or `CREDENTIAL`, so those values no
+  longer reach events, findings, incidents or reports.
+- Booleans, small integers, port numbers and status words after password or query keys are
+  no longer redacted, so ordinary text such as `secret: false`, `?code=200`, `-p 22` and
+  `password: success` stays readable.
+- Markdown reports now escape link/image syntax in user-controlled values, matching the
+  HTML report's escaping.
 
 ## [1.0.0rc1] - 2026-12-23
 
