@@ -1033,6 +1033,14 @@ class Redactor:
             return tag_end + 1, raw_tag
         close_tag = "</" + tag_name + ">"
         body_start = tag_end + 1
+        if labelled_secret and not _is_secret_key(local_name):
+            # .NET settings: <setting name="ClientSecret"><value>x</value></setting>;
+            # <entry key="password">x</entry> keeps its own text body.
+            child = body_start
+            while child < len(text) and child < body_start + 256 and text[child] in " \t\r\n":
+                child += 1
+            if lower.startswith("<value>", child):
+                tag_name, close_tag, body_start = "value", "</value>", child + 7
         cdata = lower.startswith("<![cdata[", body_start)
         if cdata:
             cdata_end = text.find("]]>", body_start + 9, body_start + 9 + 8192)

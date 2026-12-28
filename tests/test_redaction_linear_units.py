@@ -83,6 +83,7 @@ KEYWORD_UNITS = (
     "password=<<A\nx", "PASSWORD=\\\n", "password:\n\n",
     "password='\\'", "\\'", "'\\\\'",
     "&lt;", "&lt;a=&quot;", "&lt;key=&quot;password&quot; value=&quot;",
+    '<setting name="secret">', '<setting name="secret"> ',
 )
 
 
