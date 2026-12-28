@@ -31,11 +31,13 @@ Redaction is applied during normalization, before artifacts are written.
 - Detected classes: private keys, AWS keys, GitHub/Slack tokens, JWTs, bearer tokens and
   HTTP Basic `Authorization` headers; password, passphrase, API-key and secret assignments
   (text and JSON key/value); `set`/`setx`/`export`/`$env:` variables ending in `PASSWORD`,
-  `PASSWD`, `SECRET`, `TOKEN` or `KEY`; Windows `net user <name> <password> /add`; inline
-  passwords in `mysql -p…`, `sshpass -p …` and `curl -u user:password`; credentials in
-  database URLs, URL query parameters (`token`, `key`, `sig`, `signature`, `code`,
-  `session`, `sid`) and Azure storage connection strings or SAS values (`AccountKey`,
-  `SharedAccessSignature`, `sig`); Luhn-valid card numbers, SSNs, emails and phone numbers.
+  `PASSWD`, `SECRET`, `TOKEN` or `KEY`; Windows `net user <name> <password> /add`; `Cookie`
+  and `Set-Cookie` header values (cookie names are kept); inline passwords in `mysql -p…`,
+  `sshpass -p …`, `curl -u user:password` and container or registry `login` commands
+  (`-p`, `--password`, `--password=`); credentials in database URLs, URL query parameters
+  (`token`, `key`, `sig`, `signature`, `code`, `session`, `sid`) and Azure storage connection
+  strings or SAS values (`AccountKey`, `SharedAccessSignature`, `sig`); Luhn-valid card
+  numbers, SSNs, emails and phone numbers.
 - Redaction is pattern based, not a compliance control. It covers the common forms listed
   above and can miss other credential formats. Review artifacts before sharing them.
 - Identity and detection fields (`user`, `src_ip`, `event_type`, `event_id`, process

@@ -254,7 +254,9 @@ Detected forms include:
 - password, passphrase, API-key and secret assignments, including JSON key/value pairs,
   `set`/`setx`/`export`/`$env:` variables whose names end in `PASSWORD`, `PASSWD`, `SECRET`,
   `TOKEN` or `KEY`, and Windows `net user <name> <password> /add` commands;
-- inline passwords in `mysql -p…`, `sshpass -p …` and `curl -u user:password` commands;
+- `Cookie` and `Set-Cookie` header values (cookie names are kept);
+- inline passwords in `mysql -p…`, `sshpass -p …`, `curl -u user:password` and container or
+  registry `login` commands (`-p`, `--password`, `--password=`);
 - credentials in database URLs, URL query parameters (`token`, `key`, `sig`, `signature`,
   `code`, `session`, `sid`) and Azure storage connection strings or SAS values
   (`AccountKey`, `SharedAccessSignature`, `sig`);
