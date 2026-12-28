@@ -28,19 +28,24 @@ normalizer at data you are not authorized to process.
 Redaction is applied during normalization, before artifacts are written.
 
 - Default mode is `mask`; `hash` and `partial` are available.
-- Detected classes: private keys (including truncated PEM blocks and PGP private key
-  blocks), AWS keys and session tokens, GitHub/Slack tokens, Stripe/OpenAI/Google vendor
-  keys, Slack webhook URLs, JWTs, bearer tokens and HTTP Basic credentials (including
-  short, non-base64 header and bare `Basic …` values); password, passphrase, API-key and
-  secret assignments (text, JSON and YAML), including bare `DB_PASSWORD=…`,
-  `GITHUB_TOKEN=…`, `docker run -e NAME=…`, camelCase/snake_case keys, quoted values,
-  values containing spaces, YAML block scalars (`password: |` / `password: >`),
-  URL-encoded and form-encoded values (`password%3D…`, `pass=…`), and AWS-style base64
-  secrets of 40 or more characters after `secret` or `secret key` without `=`;
-  `set`/`setx`/`export`/`$env:` variables ending in
-  `PASSWORD`, `PASSWD`, `PASS`, `SECRET`, `TOKEN`, `API_KEY`, `PRIVATE_KEY`,
-  `PRIVATE_KEY_ID`, `ACCESS_KEY` or `CREDENTIAL`; Windows `net user` and `net use`
-  passwords, `psexec -p`, `ConvertTo-SecureString … -AsPlainText`, `openssl -passout`,
+- Detected classes: private keys (including truncated PEM blocks, PGP private key
+  blocks and case-insensitive or unusual headers), AWS keys and session tokens,
+  GitHub/Slack tokens, Stripe/OpenAI/Google vendor keys, Slack webhook URLs, JWTs,
+  bearer tokens and every `Authorization` / `Proxy-Authorization` scheme (Basic, Bearer,
+  Token, Digest, Negotiate, NTLM, ApiKey, AWS4-HMAC-SHA256), including short,
+  non-base64 header and bare `Basic …` values; password, passphrase, API-key and secret
+  assignments (text, JSON and YAML), including bare `DB_PASSWORD=…`, `GITHUB_TOKEN=…`,
+  `docker run -e NAME=…`, camelCase/snake_case keys, prefixed and suffixed names such as
+  `SECRET_KEY_BASE`, `API_KEY_2` and `X_SECRET`, quoted values, values containing spaces,
+  YAML block scalars (`password: |` / `password: >`), YAML multi-line values, list items
+  and anchors, JSON values under secret keys that are numbers, lists or nested objects,
+  URL-encoded and form-encoded values (`password%3D…`, `pass=…`), long flags
+  (`--password=…`, `--token …`), and AWS-style base64 secrets of 40 or more characters
+  after `secret` or `secret key` without `=`; `set`/`setx`/`export`/`$env:` variables
+  whose names contain a secret token, including `PASSWORD`, `PASSWD`, `PASS`, `SECRET`,
+  `TOKEN`, `API_KEY`, `PRIVATE_KEY`, `PRIVATE_KEY_ID`, `ACCESS_KEY` or `CREDENTIAL`;
+  Windows `net user` and `net use` passwords, `psexec -p`,
+  `ConvertTo-SecureString … -AsPlainText`, `openssl -passout`,
   `echo … | docker login --password-stdin` and `htpasswd -b FILE USER …`;
   `X-Api-Key`-style headers; `Cookie` and `Set-Cookie` header values (including JSON
   keys, keeping cookie names and `Set-Cookie` attributes); inline passwords in
@@ -50,15 +55,21 @@ Redaction is applied during normalization, before artifacts are written.
   YAML with `kind: Secret`; credentials in database and service URLs (including
   `redis://:password@host` and passwords containing `/` or `@`), URL query parameters
   (`token`, `key`, `sig`, `signature`, `code`, `session`, `sid`, and vendor-prefixed
-  forms such as `X-Amz-Signature`) and Azure storage connection strings or SAS values
-  (`AccountKey`, `SharedAccessSignature`, `sig`); Luhn-valid card numbers, SSNs, emails
-  and phone numbers.
+  forms such as `X-Amz-Signature`; a bare `key=` is redacted only when its value looks
+  secret-like) and Azure storage connection strings or SAS values (`AccountKey`,
+  `SharedAccessSignature`, `sig`); Luhn-valid card numbers, SSNs, emails and phone
+  numbers.
 - Booleans, small integers, port numbers and status words after a password or query key
   are left readable, and masked passwords do not consume trailing text. For example,
   `secret: false`, `?code=200`, `-p 22`, `password: success`,
   `passphrase: none configured`, `password: ******** rest of line`,
-  `session=closed key=disk1` and `GET /login?session=expired&sig=` keep their ordinary
-  text readable.
+  `session=closed key=disk1`, `GET /login?session=expired&sig=`, `Pass: 3 tests`,
+  `Secret: the meeting moved`, `Password: must be 12 characters`, `sort_key`,
+  `cache_key`, `public_key`, `TURKEY` and `GET /search?key=page` keep their ordinary
+  text readable. Numeric values under an actual secret key (for example
+  `password=1234`) are still redacted.
+- Patterns are written to stay linear on long unbroken input; a single large event
+  cannot stall normalization, dedupe or reporting.
 - Redaction is pattern based, not a compliance control. It covers the common forms listed
   above and can miss other credential formats. Known limits include homoglyph or fullwidth
   key names, zero-width characters inside key names, base64-encoded config text, and a key
