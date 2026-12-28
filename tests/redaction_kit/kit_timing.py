@@ -73,7 +73,7 @@ def reference(s):
 def _load_redactor(repo):
     sys.path.insert(0, repo)
     if os.path.isdir(os.path.join(repo, "cybersec_automation")):
-        from cybersec_automation.redact import Redactor, RedactionPolicy
+        from cybersec_automation.redact import RedactionPolicy, Redactor
         r = Redactor(RedactionPolicy.default(), salt="kit")
         return lambda s: r.redact_text(s)[0]
     from support_engineer_toolkit.logs.redaction import redact_text
@@ -127,7 +127,8 @@ def judge(label, result):
     for size, ok in zip(SIZES, result["secret_ok"]):
         if not ok:
             fails.append(f"{label}: a planted secret survived at {size // 1024} KiB")
-    for (a, b), (sa, sb) in zip(zip(t, t[1:]), zip(SIZES, SIZES[1:])):
+    for i in range(len(t) - 1):
+        a, b, sa, sb = t[i], t[i + 1], SIZES[i], SIZES[i + 1]
         if b >= MIN_TIME_FOR_GROWTH and a > 0 and b / a >= MAX_STEP_GROWTH:
             fails.append(f"{label}: grew {b / a:.1f}x from {sa // 1024} to {sb // 1024} KiB")
     d1, d2 = t[1] - t[0], t[2] - t[1]
@@ -147,7 +148,7 @@ def run_shape(repo, label, python=sys.executable):
     import subprocess
     try:
         p = subprocess.run([python, "-I", os.path.abspath(__file__), repo, label],
-                           capture_output=True, text=True, timeout=CHILD_TIMEOUT_S)
+                           capture_output=True, text=True, timeout=CHILD_TIMEOUT_S, check=False)
     except subprocess.TimeoutExpired as exc:
         done = _last_json(exc.stdout)
         times = done["t"] if done else []

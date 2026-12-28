@@ -5,19 +5,21 @@ and are built from every independent-review finding so far. Do not edit the tabl
 make a test pass; fix the redactor. A case with "gate": false is a documented known
 limit and is reported, not enforced.
 """
+import importlib
 import json
 import os
-import subprocess
 import sys
 
 import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-HIDE = json.load(open(os.path.join(HERE, "must_hide.json"), encoding="utf-8"))
-KEEP = json.load(open(os.path.join(HERE, "must_keep.json"), encoding="utf-8"))
+with open(os.path.join(HERE, "must_hide.json"), encoding="utf-8") as _fh:
+    HIDE = json.load(_fh)
+with open(os.path.join(HERE, "must_keep.json"), encoding="utf-8") as _fh:
+    KEEP = json.load(_fh)
 
 try:
-    from cybersec_automation.redact import Redactor, RedactionPolicy
+    from cybersec_automation.redact import RedactionPolicy, Redactor
 
     _R = Redactor(RedactionPolicy.default(), salt="kit")
 
@@ -47,7 +49,7 @@ def test_harmless_text_is_unchanged(case):
 
 
 sys.path.insert(0, HERE)
-import kit_timing  # noqa: E402
+kit_timing = importlib.import_module("kit_timing")
 
 # The repo under test is the checkout this file lives in (tests/redaction_kit/ -> repo root),
 # not whatever package happens to be installed.

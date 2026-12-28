@@ -12,17 +12,16 @@ Exit 0 (GREEN) only when every gated check passes:
     under 60x a reference loop timed on the same machine (each shape in its own
     process with a 60 s cap and its exit code checked)
 """
+import importlib
 import json
 import os
-import subprocess
 import sys
-import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 repo = os.path.abspath(sys.argv[1])
 sys.path.insert(0, repo)
 if os.path.isdir(os.path.join(repo, "cybersec_automation")):
-    from cybersec_automation.redact import Redactor, RedactionPolicy
+    from cybersec_automation.redact import RedactionPolicy, Redactor
     _r = Redactor(RedactionPolicy.default(), salt="kit")
     def redact(s):
         return _r.redact_text(s)[0]
@@ -33,10 +32,12 @@ else:
 
 MB = 1024 * 1024
 sys.path.insert(0, HERE)
-import kit_timing  # noqa: E402
+kit_timing = importlib.import_module("kit_timing")
 
-hide = json.load(open(os.path.join(HERE, "must_hide.json"), encoding="utf-8"))
-keep = json.load(open(os.path.join(HERE, "must_keep.json"), encoding="utf-8"))
+with open(os.path.join(HERE, "must_hide.json"), encoding="utf-8") as _fh:
+    hide = json.load(_fh)
+with open(os.path.join(HERE, "must_keep.json"), encoding="utf-8") as _fh:
+    keep = json.load(_fh)
 res = {"repo": name, "hide_fail": [], "keep_fail": [], "keep_policy_changed": [],
        "time_fail": [], "idempotence_fail": [], "timings": {}}
 
@@ -69,5 +70,6 @@ print(f"{name}: hidden {gated_hide - len(res['hide_fail'])}/{gated_hide}, "
       f"long-line shapes passing {len(kit_timing.SHAPES) - len(failing_shapes)}/{len(kit_timing.SHAPES)}, "
       f"idempotence failures {len(res['idempotence_fail'])} -> {'GREEN' if res['green'] else 'RED'}")
 if "--json" in sys.argv:
-    json.dump(res, open(sys.argv[sys.argv.index("--json") + 1], "w"), indent=1, ensure_ascii=False)
+    with open(sys.argv[sys.argv.index("--json") + 1], "w", encoding="utf-8") as _fh:
+        json.dump(res, _fh, indent=1, ensure_ascii=False)
 sys.exit(0 if res["green"] else 1)
