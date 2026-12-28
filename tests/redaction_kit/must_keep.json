@@ -1,0 +1,827 @@
+[
+ {
+  "text": "password reset requested for alice",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "user changed password: success",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "Password policy: min length 12",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "password expired; prompting user",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "secret santa signup",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "docker run -p 8080:80 nginx",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "token bucket refill rate 10/s",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "login succeeded for bob from 10.0.0.5",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "login failed for bob -p 22 ssh",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "ssh -p 2222 bob@host login ok",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "mysql slow query took 3s -p filter",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "curl -u admin https://x (prompted)",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "Cookie: sid=abc; then status=200 user=alice action=login",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": false,
+  "note": "contains a real cookie value; only the text after it must survive"
+ },
+ {
+  "text": "nginx: GET /?code=200 status=ok",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "/search?key=value&page=2",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "export PATH=/usr/bin KEYBOARD=us",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "set MONKEY 5",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "export SSH_AUTH_SOCK=/tmp/agent.123",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "env PUBLIC_KEY_PATH=/etc/keys/pub.pem",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "export PRIMARY_KEY_COLUMN=id",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "net user bob /domain",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "passphrase: none configured, see docs, retry later",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "api_key rotation scheduled",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "secret: false",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "password: ********",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": false,
+  "note": "masked value; either form is fine"
+ },
+ {
+  "text": "Login page: --password flag deprecated",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "user logged in; password=<REDACTED:password_assignment>",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": false,
+  "note": "cybersec placeholder; idempotence check only"
+ },
+ {
+  "text": "sid=1 event",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "session=closed key=disk1",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "GET /login?session=expired&sig=",
+  "source": "cybersec-redaction-review-69bd466/over.py",
+  "gate": true
+ },
+ {
+  "text": "Basic training starts Monday",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "the secret word is banana",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "Basic auth disabled for this route",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "Bearer of bad news",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "Pass: 3 tests, Fail: 1",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "Passed: 12, Failed: 0",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "KEY: red = critical, amber = warning",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "Secret: the meeting moved to 3pm",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "Note - Password: must be at least 12 characters",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "password: required",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "token_type: Bearer",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "max_tokens: 4096",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "input_tokens=1200 output_tokens=340",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "sort_key=created_at",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "partition_key: user_id",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "foreign_key: orders.user_id",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "cache_key = homepage:v2",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "idempotency_key: retry-safe",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "public_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKEPUBLIC user@host",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "next_token=page2",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "the secret 0123456789abcdef0123456789abcdef01234567 commit was reverted",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "commit da39a3ee5e6b4b0d3255bfef95601890afd80709 merged",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "Token: none",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "password_policy: strict",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "password change: complete",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "pass rate: 98%",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "bypass: false",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "compass heading: 270",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "Authorization: required for /admin",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "Authorization: Basic realm required",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "ssh -p 22 host",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "GET /api/items?page=2&sort=name&key=title",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "/search?q=secret+garden",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "build id 123-45-6789 queued",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": false,
+  "note": "SSN shape; repo policy decides"
+ },
+ {
+  "text": "order 4111 1111 1111 1111 shipped",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": false,
+  "note": "Luhn-valid card number; hiding it is correct"
+ },
+ {
+  "text": "contact support@example.com",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": false,
+  "note": "email; repo policy decides (cybersec pseudonymises emails)"
+ },
+ {
+  "text": "version 10.0.0.1 released",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": false,
+  "note": "IP-shaped; repo policy decides"
+ },
+ {
+  "text": "token bucket: 10/s",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "secretary: Jane",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "keyboard: us",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "MONKEY=5",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "TURKEY: roasted",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "HOCKEY: tonight",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "credentials: see vault",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "credential: rotated",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "secret_santa: true",
+  "source": "cybersec-redaction-review-89bd478/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "sid=42 status=ok user=alice",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "session=expired",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "GET /login?session=expired&page=2",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "token_count=512 model=small",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "--password-file /etc/app/pw.txt",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "password_policy=strict",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "passwordless login enabled for alice",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "password reset email sent to user id 7",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "Password: (none)",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "password: null",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "password: ''",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "secret: true",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "token: <none>",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "auth=ok status=200",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "auth: required",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "signature=valid",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "sig=ok",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "cookie consent accepted",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "pass=3 fail=0 skip=1",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "tests: pass=120 fail=2",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "build pass rate 98%",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "pwd=/home/alice",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "cd /tmp; pwd",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "PWD=/var/lib/app",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "OLDPWD=/home/alice",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "key=value",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "key=disk1",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "api_key rotation scheduled for Friday",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "tokenizer=bpe tokens=1024",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "secretary=Bob",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "passenger=Alice",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "passport check ok",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "compass heading 270",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "bypass cache for /health",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "code=200 path=/ok",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "?code=404",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "exit code=1",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "error code=E1234",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "ssh -p 22 bob@host",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "mysql -h db -P 3306 -u app",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "curl -u admin https://example.com",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "Basic plan selected",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "Authorization failed for user alice",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "authorization: denied",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "private key loaded from /etc/ssl/private/app.key",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "-----BEGIN PUBLIC KEY-----",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "-----BEGIN CERTIFICATE-----",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "commit 0fcdaf2097130301cb5d483b34fd97505ec82f4f",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "sha256=248a1592fcaf96e66463b93fd321fa199daf4a46d0fefa4b374ecac796be829d",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "request_id=7f3a2b9c-1d4e-4f6a-8b2c-9e0d1f2a3b4c",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "trace_id=4bf92f3577b34da6a3ce929d0e0e4736",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "uuid 550e8400-e29b-41d4-a716-446655440000",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "order 4111 1111 qty 2",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "phone 555-123-4567",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": false,
+  "note": "phone; repo policy decides"
+ },
+ {
+  "text": "version 1.2.3-4",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "date 2024-05-01",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "ip 192.0.2.10:8080",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": false,
+  "note": "IP; repo policy decides"
+ },
+ {
+  "text": "user=alice@example",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": false,
+  "note": "email-shaped; repo policy decides"
+ },
+ {
+  "text": "email support at help desk",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "key: name",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "keyring unlocked",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "monkey=5",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "db:\n  host: db1\n  port: 5432\n",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "password:\n  # TODO\n",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "secrets:\n  enabled: true\n",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "env:\n  - name: LOG_LEVEL\n    value: debug\n",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit.",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "The secret to good logs is structure.",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "Enter password and token below",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "x-request-id: abc123",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "Content-Type: application/json",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "User-Agent: curl/8.0",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "AKIA is the prefix of AWS key ids",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "sk-learn version 1.4",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "ghp is a prefix",
+  "source": "support-toolkit-review-0fcdaf2/over_new.py",
+  "gate": true
+ },
+ {
+  "text": "pass=120",
+  "source": "coordinator 02:53Z list",
+  "gate": true
+ },
+ {
+  "text": "mysql -P 3306",
+  "source": "coordinator 02:53Z list",
+  "gate": true
+ },
+ {
+  "text": "Secret: the meeting moved",
+  "source": "coordinator 02:53Z list",
+  "gate": true
+ },
+ {
+  "text": "sort_key=asc",
+  "source": "coordinator 02:53Z list",
+  "gate": true
+ },
+ {
+  "text": "cache_key=user:42",
+  "source": "coordinator 02:53Z list",
+  "gate": true
+ },
+ {
+  "text": "public_key=ssh-ed25519.pub",
+  "source": "coordinator 02:53Z list",
+  "gate": true
+ },
+ {
+  "text": "TURKEY sandwich",
+  "source": "coordinator 02:53Z list",
+  "gate": true
+ },
+ {
+  "text": "Pass: 3 tests",
+  "source": "coordinator 02:53Z list",
+  "gate": true
+ },
+ {
+  "text": "Password: must be 12 characters",
+  "source": "coordinator 02:53Z list",
+  "gate": true
+ },
+ {
+  "text": "nc -p 8080 listener up",
+  "source": "coordinator 02:53Z list",
+  "gate": true
+ },
+ {
+  "text": "session started",
+  "source": "coordinator 02:53Z list",
+  "gate": true
+ },
+ {
+  "text": "code review done",
+  "source": "coordinator 02:53Z list",
+  "gate": true
+ }
+]

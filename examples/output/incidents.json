@@ -1,0 +1,304 @@
+{
+  "count": 5,
+  "incidents": [
+    {
+      "incident_id": "INC-0001",
+      "title": "Repeated failed logins for one account and source - user=alice",
+      "severity": "critical",
+      "status": "open",
+      "created_at": "2026-12-20T09:00:00Z",
+      "updated_at": "2026-12-20T09:06:40Z",
+      "finding_ids": [
+        "FND-0005",
+        "FND-0001",
+        "FND-0012",
+        "FND-0006"
+      ],
+      "event_count": 13,
+      "entities": {
+        "user": "alice",
+        "src_ip": "203.0.113.44",
+        "host": "srv-dc01.example.com",
+        "dst_host": "srv-dc01.example.com"
+      },
+      "mitre": [
+        "T1110",
+        "T1078",
+        "T1621"
+      ],
+      "timeline": [
+        {
+          "timestamp": "2026-12-20T09:00:00Z",
+          "finding_id": "FND-0005",
+          "rule_id": "AUTH-001",
+          "rule_name": "Repeated failed logins for one account and source",
+          "severity": "high",
+          "count": 6,
+          "summary": "Five or more failed authentications for the same account from the same source address within five minutes."
+        },
+        {
+          "timestamp": "2026-12-20T09:00:00Z",
+          "finding_id": "FND-0001",
+          "rule_id": "AUTH-003",
+          "rule_name": "Failed logins followed by a successful login",
+          "severity": "critical",
+          "count": 5,
+          "summary": "Three failed authentications for an account followed by a success within ten minutes, consistent with password guessing that succeeded."
+        },
+        {
+          "timestamp": "2026-12-20T09:06:00Z",
+          "finding_id": "FND-0012",
+          "rule_id": "AUTH-004",
+          "rule_name": "MFA failure for a privileged account",
+          "severity": "medium",
+          "count": 1,
+          "summary": "A privileged account failed multi-factor authentication from an external address."
+        },
+        {
+          "timestamp": "2026-12-20T09:06:40Z",
+          "finding_id": "FND-0006",
+          "rule_id": "AUTH-002",
+          "rule_name": "Privileged login from an external address",
+          "severity": "high",
+          "count": 1,
+          "summary": "A privileged account authenticated successfully from an address outside the internal network."
+        }
+      ],
+      "recommended_actions": [
+        "Rate-limit or block the source address and verify the account lockout policy.",
+        "Confirm the account owner initiated the session; reset credentials and enforce MFA if not.",
+        "Review authentication telemetry and confirm the account owner initiated the activity.",
+        "Open an incident record and notify the on-call security analyst.",
+        "Validate the correlated finding against the original telemetry before closing."
+      ],
+      "synthetic": true
+    },
+    {
+      "incident_id": "INC-0002",
+      "title": "Sustained inbound denies from one source - src_ip=198.51.100.23",
+      "severity": "critical",
+      "status": "open",
+      "created_at": "2026-12-20T09:10:00Z",
+      "updated_at": "2026-12-20T09:30:40Z",
+      "finding_ids": [
+        "FND-0013",
+        "FND-0014",
+        "FND-0003",
+        "FND-0004"
+      ],
+      "event_count": 26,
+      "entities": {
+        "src_ip": "198.51.100.23",
+        "host": "fw-edge-01.example.com",
+        "dst_ip": "10.10.0.20",
+        "user": "carol"
+      },
+      "mitre": [
+        "T1046",
+        "T1133",
+        "T1562.008"
+      ],
+      "timeline": [
+        {
+          "timestamp": "2026-12-20T09:10:00Z",
+          "finding_id": "FND-0013",
+          "rule_id": "FW-002",
+          "rule_name": "Sustained inbound denies from one source",
+          "severity": "medium",
+          "count": 15,
+          "summary": "Fifteen or more denied inbound connections from the same source within five minutes, consistent with scanning."
+        },
+        {
+          "timestamp": "2026-12-20T09:10:04Z",
+          "finding_id": "FND-0014",
+          "rule_id": "FW-001",
+          "rule_name": "Inbound deny to a sensitive service port",
+          "severity": "medium",
+          "count": 9,
+          "summary": "The edge firewall denied external traffic to remote-administration or database ports from one source."
+        },
+        {
+          "timestamp": "2026-12-20T09:30:00Z",
+          "finding_id": "FND-0003",
+          "rule_id": "CLOUD-002",
+          "rule_name": "Cloud audit logging tampering",
+          "severity": "critical",
+          "count": 1,
+          "summary": "Audit logging was stopped or deleted in the cloud control plane."
+        },
+        {
+          "timestamp": "2026-12-20T09:30:40Z",
+          "finding_id": "FND-0004",
+          "rule_id": "CLOUD-002",
+          "rule_name": "Cloud audit logging tampering",
+          "severity": "critical",
+          "count": 1,
+          "summary": "Audit logging was stopped or deleted in the cloud control plane."
+        }
+      ],
+      "recommended_actions": [
+        "Restore audit logging and review the logging gap for unrecorded activity.",
+        "Review the cloud audit trail for adjacent API calls by the same principal.",
+        "Review firewall and IDS logs for the same source over the last 24 hours.",
+        "Open an incident record and notify the on-call security analyst.",
+        "Validate the correlated finding against the original telemetry before closing."
+      ],
+      "synthetic": true
+    },
+    {
+      "incident_id": "INC-0003",
+      "title": "Cloud IAM privilege escalation - user=bob",
+      "severity": "critical",
+      "status": "open",
+      "created_at": "2026-12-20T09:25:00Z",
+      "updated_at": "2026-12-20T09:26:20Z",
+      "finding_ids": [
+        "FND-0011",
+        "FND-0002"
+      ],
+      "event_count": 2,
+      "entities": {
+        "user": "bob",
+        "src_ip": "192.0.2.77",
+        "host": "ws-027.example.com",
+        "process_name": "mimikatz_sim"
+      },
+      "mitre": [
+        "T1098",
+        "T1003"
+      ],
+      "timeline": [
+        {
+          "timestamp": "2026-12-20T09:25:00Z",
+          "finding_id": "FND-0011",
+          "rule_id": "CLOUD-001",
+          "rule_name": "Cloud IAM privilege escalation",
+          "severity": "high",
+          "count": 1,
+          "summary": "An identity or role policy change granted elevated permissions in the cloud control plane."
+        },
+        {
+          "timestamp": "2026-12-20T09:26:20Z",
+          "finding_id": "FND-0002",
+          "rule_id": "EDR-001",
+          "rule_name": "Credential dumping tool observed",
+          "severity": "critical",
+          "count": 1,
+          "summary": "Endpoint telemetry shows a known credential-dumping utility or a credential-access event."
+        }
+      ],
+      "recommended_actions": [
+        "Isolate the endpoint, preserve volatile evidence and rotate credentials exposed on the host.",
+        "Collect endpoint telemetry and check the process lineage for persistence.",
+        "Validate the IAM change against an approved change record and revert if unapproved.",
+        "Review the cloud audit trail for adjacent API calls by the same principal.",
+        "Open an incident record and notify the on-call security analyst.",
+        "Validate the correlated finding against the original telemetry before closing."
+      ],
+      "synthetic": true
+    },
+    {
+      "incident_id": "INC-0004",
+      "title": "Remote service execution utility - user=svc_backup",
+      "severity": "high",
+      "status": "open",
+      "created_at": "2026-12-20T09:16:20Z",
+      "updated_at": "2026-12-20T09:16:20Z",
+      "finding_ids": [
+        "FND-0007"
+      ],
+      "event_count": 1,
+      "entities": {
+        "user": "svc_backup",
+        "host": "srv-dc01.example.com",
+        "process_name": "psexec_sim"
+      },
+      "mitre": [
+        "T1021",
+        "T1543.002"
+      ],
+      "timeline": [
+        {
+          "timestamp": "2026-12-20T09:16:20Z",
+          "finding_id": "FND-0007",
+          "rule_id": "EDR-003",
+          "rule_name": "Remote service execution utility",
+          "severity": "high",
+          "count": 1,
+          "summary": "A remote service execution utility was started on an endpoint, consistent with lateral movement."
+        }
+      ],
+      "recommended_actions": [
+        "Review lateral authentication logs and confirm the remote session was authorized.",
+        "Collect endpoint telemetry and check the process lineage for persistence.",
+        "Open an incident record and notify the on-call security analyst.",
+        "Validate the correlated finding against the original telemetry before closing."
+      ],
+      "synthetic": true
+    },
+    {
+      "incident_id": "INC-0005",
+      "title": "Bulk transfer utility started - user=dave",
+      "severity": "high",
+      "status": "open",
+      "created_at": "2026-12-20T09:20:00Z",
+      "updated_at": "2026-12-20T09:21:40Z",
+      "finding_ids": [
+        "FND-0008",
+        "FND-0009",
+        "FND-0010"
+      ],
+      "event_count": 4,
+      "entities": {
+        "user": "dave",
+        "host": "ws-014.example.com",
+        "process_name": "rclone_sim",
+        "src_ip": "10.10.0.20",
+        "dst_ip": "203.0.113.201"
+      },
+      "mitre": [
+        "T1567",
+        "T1041",
+        "T1552"
+      ],
+      "timeline": [
+        {
+          "timestamp": "2026-12-20T09:20:00Z",
+          "finding_id": "FND-0008",
+          "rule_id": "EDR-002",
+          "rule_name": "Bulk transfer utility started",
+          "severity": "high",
+          "count": 2,
+          "summary": "A bulk copy utility associated with data staging or exfiltration was started on an endpoint."
+        },
+        {
+          "timestamp": "2026-12-20T09:21:00Z",
+          "finding_id": "FND-0009",
+          "rule_id": "DATA-001",
+          "rule_name": "Large outbound transfer from an internal host",
+          "severity": "high",
+          "count": 1,
+          "summary": "An internal host sent more than 50 MB to a destination in a single connection."
+        },
+        {
+          "timestamp": "2026-12-20T09:21:40Z",
+          "finding_id": "FND-0010",
+          "rule_id": "CLOUD-003",
+          "rule_name": "Secret access from an external address",
+          "severity": "high",
+          "count": 1,
+          "summary": "A cloud secret was read by a principal calling from outside the internal network."
+        }
+      ],
+      "recommended_actions": [
+        "Inspect outbound transfer logs, confirm the data classification and block the destination if unauthorized.",
+        "Collect endpoint telemetry and check the process lineage for persistence.",
+        "Confirm the data classification of the transfer and contact the data owner.",
+        "Review firewall and IDS logs for the same source over the last 24 hours.",
+        "Review the cloud audit trail for adjacent API calls by the same principal.",
+        "Open an incident record and notify the on-call security analyst."
+      ],
+      "synthetic": true
+    }
+  ]
+}

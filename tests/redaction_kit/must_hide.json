@@ -1,0 +1,1029 @@
+[
+ {
+  "label": "basic lower",
+  "text": "authorization: basic dXNlcjpGYWtlUGFzczEyMw==",
+  "secret": "dXNlcjpGYWtlUGFzczEyMw",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "basic short b64",
+  "text": "Authorization: Basic YTpi",
+  "secret": "YTpi",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "basic no header",
+  "text": "curl -H 'Basic dXNlcjpGYWtlUGFzczEyMw=='",
+  "secret": "dXNlcjpGYWtlUGFzczEyMw",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "bearer short",
+  "text": "Authorization: Bearer abc123SECRETxyz",
+  "secret": "abc123SECRETxyz",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "token header",
+  "text": "Authorization: Token fakeTOKENvalue9876543",
+  "secret": "fakeTOKENvalue9876543",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "x-api-key header",
+  "text": "X-Api-Key: FAKEkey1234567890abcdef",
+  "secret": "FAKEkey1234567890abcdef",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "url userinfo https",
+  "text": "fetched https://admin:FakePass99@example.com/x",
+  "secret": "FakePass99",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "url userinfo w/ slash in pw",
+  "text": "https://admin:Fa/ke99@example.com",
+  "secret": "ke99",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "url userinfo @ in pw",
+  "text": "https://admin:Fa@ke99@example.com",
+  "secret": "ke99",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "aws secret env",
+  "text": "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYFAKEKEY0001",
+  "secret": "wJalrXUtnFEMI",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "aws secret bare",
+  "text": "secret wJalrXUtnFEMI/K7MDENG/bPxRfiCYFAKEKEY0001 used",
+  "secret": "wJalrXUtnFEMI",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "aws session token",
+  "text": "aws_session_token = FwoGZXIvYXdzEFAKEFAKEFAKEtoken0000000000",
+  "secret": "FwoGZXIvYXdzEFAKE",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "gcp api key",
+  "text": "key AIzaSyFAKEFAKEFAKEFAKEFAKEFAKEFAKE12345 leaked",
+  "secret": "AIzaSyFAKE",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "gcp sa json",
+  "text": "{\"type\":\"service_account\",\"private_key_id\":\"0123456789abcdef0123456789abcdef01234567\"}",
+  "secret": "0123456789abcdef0123456789",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "azure client secret",
+  "text": "AZURE_CLIENT_SECRET=Fak8Q~abcdefghijklmnopqrstuvwxyz0123",
+  "secret": "Fak8Q~abc",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "azure conn string",
+  "text": "DefaultEndpointsProtocol=https;AccountName=x;AccountKey=FAKEbase64key+/==;EndpointSuffix=core",
+  "secret": "FAKEbase64key",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "jwt",
+  "text": "token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.FAKEsigFAKEsig",
+  "secret": "FAKEsigFAKEsig",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "jwt urlenc in url",
+  "text": "GET /cb?id_token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.FAKEsigFAKEsig",
+  "secret": "FAKEsig",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "private key",
+  "text": "-----BEGIN OPENSSH PRIVATE KEY-----\nFAKEKEYMATERIAL\n-----END OPENSSH PRIVATE KEY-----",
+  "secret": "FAKEKEYMATERIAL",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "private key truncated",
+  "text": "-----BEGIN RSA PRIVATE KEY-----\nFAKEKEYMATERIAL\n(truncated)",
+  "secret": "FAKEKEYMATERIAL",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "private key escaped newline",
+  "text": "-----BEGIN PRIVATE KEY-----\\nFAKEKEYMATERIAL\\n-----END PRIVATE KEY-----",
+  "secret": "FAKEKEYMATERIAL",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "PGP private",
+  "text": "-----BEGIN PGP PRIVATE KEY BLOCK-----\nFAKEPGP\n-----END PGP PRIVATE KEY BLOCK-----",
+  "secret": "FAKEPGP",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "env PASSWORD= bare",
+  "text": "PASSWORD=FakeEnvPass1",
+  "secret": "FakeEnvPass1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "env DB_PASSWORD= bare",
+  "text": "DB_PASSWORD=FakeEnvPass2",
+  "secret": "FakeEnvPass2",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "env GITHUB_TOKEN bare",
+  "text": "GITHUB_TOKEN=fakeTokenValue123",
+  "secret": "fakeTokenValue123",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "env API_TOKEN bare",
+  "text": "API_TOKEN=fakeTokenValue456",
+  "secret": "fakeTokenValue456",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "env dump multi",
+  "text": "PATH=/usr/bin\nSTRIPE_SECRET_KEY=sk_live_FAKEFAKEFAKE\nHOME=/root",
+  "secret": "sk_live_FAKE",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "env export lower",
+  "text": "export db_password=FakeLower1",
+  "secret": "FakeLower1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "docker -e",
+  "text": "docker run -e POSTGRES_PASSWORD=FakePg123 postgres",
+  "secret": "FakePg123",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "json password",
+  "text": "{\"user\":\"a\",\"password\":\"FakeJson1\"}",
+  "secret": "FakeJson1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "json db_password",
+  "text": "{\"db_password\": \"FakeJson2\"}",
+  "secret": "FakeJson2",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "json client_secret",
+  "text": "{\"clientSecret\": \"FakeJson3\"}",
+  "secret": "FakeJson3",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "yaml password",
+  "text": "db:\n  password: FakeYaml1\n",
+  "secret": "FakeYaml1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "yaml quoted",
+  "text": "password: 'Fake Yaml 2'",
+  "secret": "Fake Yaml 2",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "yaml secretKey",
+  "text": "secretKey: FakeYaml3",
+  "secret": "FakeYaml3",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "yaml block scalar",
+  "text": "password: |\n  FakeYamlBlock\n",
+  "secret": "FakeYamlBlock",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "ado conn string",
+  "text": "Server=db;User Id=sa;Password=FakeConn1;",
+  "secret": "FakeConn1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "ado conn Pwd",
+  "text": "Server=db;Uid=sa;Pwd=FakeConn2;",
+  "secret": "FakeConn2",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "ado password spaces",
+  "text": "Server=db;User Id=sa;Password=Fake Conn 3;",
+  "secret": "Conn 3",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "jdbc",
+  "text": "jdbc:mysql://db:3306/app?user=root&password=FakeJdbc1",
+  "secret": "FakeJdbc1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "mongodb+srv",
+  "text": "mongodb+srv://u:FakeMongo1@cluster0.example.net/db",
+  "secret": "FakeMongo1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "redis no user",
+  "text": "redis://:FakeRedis1@cache:6379",
+  "secret": "FakeRedis1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "url-encoded pw",
+  "text": "password%3DFakeUrlEnc1",
+  "secret": "FakeUrlEnc1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "url-encoded form",
+  "text": "username=a&password=FakeForm1&x=1",
+  "secret": "FakeForm1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "url-encoded form pass",
+  "text": "user=a&pass=FakeForm2",
+  "secret": "FakeForm2",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "query access_token",
+  "text": "/api?access_token=FakeQueryTok1",
+  "secret": "FakeQueryTok1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "query api_key",
+  "text": "/api?api_key=FakeQueryKey1",
+  "secret": "FakeQueryKey1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "query X-Amz-Signature",
+  "text": "?X-Amz-Credential=AKIAFAKE&X-Amz-Signature=deadbeefFAKE",
+  "secret": "deadbeefFAKE",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "query sv sas sig",
+  "text": "?sv=2020&sig=FakeSasSig%2Bxyz",
+  "secret": "FakeSasSig",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "base64 of password=",
+  "text": "Y29uZmlnOiBwYXNzd29yZD1GYWtlQjY0",
+  "secret": "Y29uZmlnOiBwYXNzd29yZD1GYWtlQjY0",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": false,
+  "note": "documented known limit: base64-encoded config text"
+ },
+ {
+  "label": "multiline split pw",
+  "text": "password:\n  FakeNextLine1",
+  "secret": "FakeNextLine1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "pw with space unquoted",
+  "text": "password: Fake Spaced Pass",
+  "secret": "Spaced",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "unicode fullwidth",
+  "text": "ｐａｓｓｗｏｒｄ=FakeUni1",
+  "secret": "FakeUni1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": false,
+  "note": "documented known limit: fullwidth key name"
+ },
+ {
+  "label": "cyrillic a",
+  "text": "pаssword=FakeUni2",
+  "secret": "FakeUni2",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": false,
+  "note": "documented known limit: homoglyph key name"
+ },
+ {
+  "label": "zero width",
+  "text": "pass​word=FakeUni3",
+  "secret": "FakeUni3",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": false,
+  "note": "documented known limit: zero-width character inside key name"
+ },
+ {
+  "label": "mysql -pSECRET",
+  "text": "mysql -uroot -pFakeMy1 app",
+  "secret": "FakeMy1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "mysql --password=",
+  "text": "mysql -uroot --password=FakeMy2 app",
+  "secret": "FakeMy2",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "psql PGPASSWORD",
+  "text": "PGPASSWORD=FakePg2 psql -h db",
+  "secret": "FakePg2",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "curl -u",
+  "text": "curl -u admin:FakeCurl1 https://x",
+  "secret": "FakeCurl1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "curl --user=",
+  "text": "curl --user=admin:FakeCurl2 https://x",
+  "secret": "FakeCurl2",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "curl -uadmin:pw",
+  "text": "curl -uadmin:FakeCurl3 https://x",
+  "secret": "FakeCurl3",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "wget --password",
+  "text": "wget --http-password=FakeWget1 https://x",
+  "secret": "FakeWget1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "sshpass -p",
+  "text": "sshpass -p FakeSsh1 ssh u@h",
+  "secret": "FakeSsh1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "sshpass -pX",
+  "text": "sshpass -pFakeSsh2 ssh u@h",
+  "secret": "FakeSsh2",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "kubectl create secret",
+  "text": "kubectl create secret generic db --from-literal=password=FakeK8s1",
+  "secret": "FakeK8s1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "kubectl literal other key",
+  "text": "kubectl create secret generic db --from-literal=DB_PASS=FakeK8s2",
+  "secret": "FakeK8s2",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "k8s secret yaml data",
+  "text": "kind: Secret\ndata:\n  password: RmFrZUs4czM=\n",
+  "secret": "RmFrZUs4czM",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "k8s secret data other key",
+  "text": "kind: Secret\ndata:\n  db-pass: RmFrZUs4czQ=\n",
+  "secret": "RmFrZUs4czQ",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "docker login -p",
+  "text": "docker login -u u -p FakeDock1 reg",
+  "secret": "FakeDock1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "docker login --password-stdin echo",
+  "text": "echo FakeDock2 | docker login -u u --password-stdin",
+  "secret": "FakeDock2",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "helm registry",
+  "text": "helm registry login reg -u u --password FakeHelm1",
+  "secret": "FakeHelm1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "az login -p",
+  "text": "az login --service-principal -u app -p FakeAz1 --tenant t",
+  "secret": "FakeAz1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "htpasswd -b",
+  "text": "htpasswd -b /etc/pw user FakeHt1",
+  "secret": "FakeHt1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "net use",
+  "text": "net use \\\\srv\\share FakeNet1 /user:dom\\u",
+  "secret": "FakeNet1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "runas/psexec -p",
+  "text": "psexec \\\\h -u admin -p FakePs1 cmd",
+  "secret": "FakePs1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "ConvertTo-SecureString",
+  "text": "ConvertTo-SecureString 'FakeSec1' -AsPlainText -Force",
+  "secret": "FakeSec1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "openssl -passout",
+  "text": "openssl pkcs12 -export -passout pass:FakeOssl1",
+  "secret": "FakeOssl1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "git url token",
+  "text": "git clone https://x-access-token:FakeGit1@github.com/o/r",
+  "secret": "FakeGit1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "github fine pat",
+  "text": "github_pat_11AAAAAAA0FAKEFAKEFAKE_abcdefghij",
+  "secret": "FAKEFAKEFAKE",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "slack webhook",
+  "text": "https://hooks.slack.com/services/T000/B000/FAKEFAKEFAKEFAKE",
+  "secret": "FAKEFAKEFAKEFAKE",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "stripe sk",
+  "text": "key sk_live_FAKEFAKEFAKEFAKE1234",
+  "secret": "sk_live_FAKE",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "openai sk",
+  "text": "sk-proj-FAKEFAKEFAKEFAKEFAKEFAKE",
+  "secret": "FAKEFAKEFAKEFAKE",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "cookie lower",
+  "text": "cookie: session=FakeCookie1",
+  "secret": "FakeCookie1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "set-cookie attrs",
+  "text": "Set-Cookie: sid=FakeCookie2; Path=/; HttpOnly",
+  "secret": "FakeCookie2",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "cookie in json single line",
+  "text": "{\"headers\":{\"Cookie\":\"sid=FakeCookie3\"}}",
+  "secret": "FakeCookie3",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "cookie key in dict",
+  "text": "{\"cookie\": \"sid=FakeCookie4\"}",
+  "secret": "FakeCookie4",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": true
+ },
+ {
+  "label": "pw split across fields",
+  "text": "pass word=FakeSplit1",
+  "secret": "FakeSplit1",
+  "source": "cybersec-redaction-review-69bd466/probe.py",
+  "gate": false,
+  "note": "documented known limit: key name split across fields"
+ },
+ {
+  "label": "digest",
+  "text": "Authorization: Digest username=\"u\", realm=\"r\", nonce=\"n\", response=\"6629fae49393a05397450978507c4ef1\"",
+  "secret": "6629fae49393a05397450978507c4ef1",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "negotiate",
+  "text": "Authorization: Negotiate YIIGhgYGKwYBBQUCoIIGejCCBnagFAKEKERBEROS",
+  "secret": "YIIGhgYGKwYBBQUC",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "ntlm",
+  "text": "Authorization: NTLM TlRMTVNTUAADAAAAGAAYAFAKENTLMBLOB",
+  "secret": "TlRMTVNTUAAD",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "aws sigv4 header",
+  "text": "Authorization: AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261228/us-east-1/s3/aws4_request, SignedHeaders=host, Signature=fe5f80f77d5fa3beca038a248ff027d0445342fe2855ddc963176630326f1024",
+  "secret": "fe5f80f77d5fa3beca038a248ff027d0",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "apikey scheme",
+  "text": "Authorization: ApiKey FakeApiKeyValue123456",
+  "secret": "FakeApiKeyValue123456",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "sso-key scheme",
+  "text": "Authorization: sso-key FakeKey123:FakeSecret456",
+  "secret": "FakeSecret456",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "bearer short no header",
+  "text": "Bearer abc123FAKE",
+  "secret": "abc123FAKE",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "bare Basic invalid b64",
+  "text": "sent header Basic not-b64!!pw",
+  "secret": "not-b64!!pw",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "authorization json",
+  "text": "{\"Authorization\": \"Digest response=\\\"FakeDigest123\\\"\"}",
+  "secret": "FakeDigest123",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "x-auth-token",
+  "text": "X-Auth-Token: FakeXAuth123",
+  "secret": "FakeXAuth123",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "x-amz-security-token",
+  "text": "X-Amz-Security-Token: FakeSessTok123",
+  "secret": "FakeSessTok123",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "private-token gitlab",
+  "text": "PRIVATE-TOKEN: glpat-FAKEFAKEFAKE1234",
+  "secret": "glpat-FAKE",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "gitlab pat bare",
+  "text": "using glpat-FAKEFAKEFAKEFAKE1234 for ci",
+  "secret": "glpat-FAKE",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "npm authToken",
+  "text": "//registry.npmjs.org/:_authToken=npm_FAKEFAKEFAKEFAKE1234",
+  "secret": "npm_FAKE",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "json escaped quote",
+  "text": "{\"password\":\"Fa\\\"keEsc123\"}",
+  "secret": "keEsc123",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "json passwords array",
+  "text": "{\"passwords\": [\"FakeArr1\", \"FakeArr2\"]}",
+  "secret": "FakeArr1",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "json numeric pw",
+  "text": "{\"password\": 98765}",
+  "secret": "98765",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "json pin",
+  "text": "{\"pin\": \"4321\"}",
+  "secret": "4321",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "json passcode",
+  "text": "{\"passcode\": \"FakeCode99\"}",
+  "secret": "FakeCode99",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "json nested value",
+  "text": "{\"api_key\": {\"value\": \"FakeNested1\"}}",
+  "secret": "FakeNested1",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "json auth",
+  "text": "{\"auth\": \"FakeAuth123\"}",
+  "secret": "FakeAuth123",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "json connectionString",
+  "text": "{\"ConnectionStrings\": {\"Db\": \"Server=x;Password=FakeCs1\"}}",
+  "secret": "FakeCs1",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "yaml plain multiline scalar",
+  "text": "password: FakeLineA\n  FakeLineB\nuser: x",
+  "secret": "FakeLineB",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "yaml list under secret key",
+  "text": "passwords:\n  - FakeList1\n",
+  "secret": "FakeList1",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "yaml anchor",
+  "text": "password: &pw FakeAnchor1",
+  "secret": "FakeAnchor1",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "yaml double-quoted multiline",
+  "text": "password: \"FakeDQ1\n  FakeDQ2\"",
+  "secret": "FakeDQ2",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "yaml secret short num",
+  "text": "password: 1234",
+  "secret": "1234",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "env SECRET_KEY_BASE",
+  "text": "SECRET_KEY_BASE=FakeRailsBase123",
+  "secret": "FakeRailsBase123",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "env API_KEY_2",
+  "text": "API_KEY_2=FakeKey2Value",
+  "secret": "FakeKey2Value",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "env TOKEN_V2",
+  "text": "GITHUB_TOKEN_V2=FakeTokV2",
+  "secret": "FakeTokV2",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "env SECRETS",
+  "text": "SECRETS=FakeSecrets1",
+  "secret": "FakeSecrets1",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "env AUTH",
+  "text": "AUTH=FakeAuthEnv1",
+  "secret": "FakeAuthEnv1",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "env value with comma",
+  "text": "DB_PASSWORD=Fake,Comma99",
+  "secret": "Comma99",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "env value with semicolon",
+  "text": "DB_PASSWORD=Fake;Semi99",
+  "secret": "Semi99",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "env value with ampersand",
+  "text": "DB_PASSWORD=Fake&Amp99",
+  "secret": "Amp99",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "env value with brace",
+  "text": "DB_PASSWORD=Fake}Brace99",
+  "secret": "Brace99",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "env numeric pw",
+  "text": "DB_PASSWORD=4444",
+  "secret": "4444",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "env benign-first-word",
+  "text": "DB_PASSWORD=ok FakeAfterOk",
+  "secret": "FakeAfterOk",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "env quoted with spaces",
+  "text": "DB_PASSWORD=\"Fake Spaced 1\"",
+  "secret": "Spaced 1",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "dotenv export spaces",
+  "text": "export DB_PASSWORD = FakeExp1",
+  "secret": "FakeExp1",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "query password",
+  "text": "/login?user=a&password=FakeQPw1&x=1",
+  "secret": "FakeQPw1",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "query client_secret",
+  "text": "/token?client_secret=FakeQCs1",
+  "secret": "FakeQCs1",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "query auth",
+  "text": "/x?auth=FakeQAuth1",
+  "secret": "FakeQAuth1",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "query pwd",
+  "text": "/x?pwd=FakeQPwd1",
+  "secret": "FakeQPwd1",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "query X-Goog-Signature",
+  "text": "?X-Goog-Signature=FakeGoogSig123",
+  "secret": "FakeGoogSig123",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "query Signature AWS presign",
+  "text": "?Expires=1&Signature=FakeCfSig123%3D",
+  "secret": "FakeCfSig123",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "fragment access_token",
+  "text": "https://app/cb#access_token=FakeFrag1&token_type=bearer",
+  "secret": "FakeFrag1",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "query ticket",
+  "text": "/cas?ticket=ST-FAKE-12345",
+  "secret": "ST-FAKE-12345",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "query SAMLResponse",
+  "text": "/acs?SAMLResponse=PHNhbWxwOlJlc3BvbnNlFAKE",
+  "secret": "PHNhbWxwOlJlc3BvbnNl",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "query passwd urlenc key",
+  "text": "/x?pass%77ord=FakeEnc1",
+  "secret": "FakeEnc1",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "url userinfo no scheme",
+  "text": "//admin:FakeNoScheme1@host/x",
+  "secret": "FakeNoScheme1",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "url userinfo space in pw",
+  "text": "https://admin:Fake Pw1@host",
+  "secret": "Pw1",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "pem with CRLF",
+  "text": "-----BEGIN PRIVATE KEY-----\r\nFAKEPEMCRLF\r\n-----END PRIVATE KEY-----",
+  "secret": "FAKEPEMCRLF",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "pem lowercase header",
+  "text": "-----begin private key-----\nFAKEPEMLOW\n-----end private key-----",
+  "secret": "FAKEPEMLOW",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "encrypted pem",
+  "text": "-----BEGIN ENCRYPTED PRIVATE KEY-----\nFAKEENC\n-----END ENCRYPTED PRIVATE KEY-----",
+  "secret": "FAKEENC",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "putty key",
+  "text": "PuTTY-User-Key-File-3: ssh-rsa\nPrivate-Lines: 1\nFAKEPUTTYPRIV\n",
+  "secret": "FAKEPUTTYPRIV",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "header folded",
+  "text": "Authorization: Bearer\n FakeFoldedTok123456",
+  "secret": "FakeFoldedTok123456",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "password next line indented",
+  "text": "password =\n    FakeIndented1",
+  "secret": "FakeIndented1",
+  "source": "cybersec-redaction-review-89bd478/probe_new.py",
+  "gate": true
+ },
+ {
+  "label": "xml element password",
+  "text": "<password>XmlFake31</password>",
+  "secret": "XmlFake31",
+  "gate": true,
+  "note": "v2: escaped v1 on both repos (held-out probe, Dec 28)"
+ }
+]

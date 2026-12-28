@@ -1,0 +1,2 @@
+{"synthetic":true,"alert_time":"2026-12-20T10:16:00Z","signature":"Synthetic lateral SMB sweep","sig_id":"1:1000001","sensor":"ids-sensor-01.example.com","severity":"high","src":"198.51.100.23","dest":"10.10.0.20","dport":445,"proto":"tcp","category":"attempted-recon","mitre":["T1046"]}
+{"synthetic":true,"alert_time":"2026-12-20T10:17:00Z","signature":"Synthetic policy notice","sig_id":"1:1000002","sensor":"ids-sensor-01.example.com","severity":"low","src":"10.10.5.44","dest":"203.0.113.10","dport":443,"proto":"tcp","category":"policy","mitre":[]}
