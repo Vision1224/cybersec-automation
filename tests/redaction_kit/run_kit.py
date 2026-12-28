@@ -54,9 +54,8 @@ for c in keep:
 
 failing_shapes = set()
 for label in kit_timing.SHAPES:
-    result, rc, err = kit_timing.run_shape(repo, label)
+    result, fails, rc, err = kit_timing.check_shape(repo, label)
     res["timings"][label] = result if result is not None else {"error": err, "returncode": rc}
-    fails = kit_timing.judge(label, result)
     if fails:
         failing_shapes.add(label)
     res["time_fail"].extend(fails)
