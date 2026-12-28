@@ -550,6 +550,10 @@ _IPV6_RUN = re.compile(r"[0-9a-fA-F:]{1,%d}" % (_IPV6_MAX + 1))
 # At least four digits within the next 32 characters of phone/card punctuation.
 # A "<...>" span inside a URL or query value (a placeholder): no "<" inside, bounded.
 _ANGLE_SPAN = re.compile(r"<[^<>]{0,256}>")
+_XML_ATTR = re.compile(
+    r"""(?P<name>[A-Za-z_][\w:.-]{0,63})\s*=\s*(?:"(?P<dq>[^"]{0,4096})"|'(?P<sq>[^']{0,4096})')"""
+)
+_XML_ESCAPED_OPEN = re.compile(r"&lt;(?P<name>[a-z_][\w:.-]{0,63})&gt;")
 _XML_TAG = re.compile(r"<[^<>]{0,4096}>")
 _CONTAINER_VALUE = re.compile(r"[^,)\]}\r\n]*")
 _QUERY_KEY = re.compile(r"[^= \t\r\n&?#]*")
@@ -567,6 +571,11 @@ def _bounded_run(text: str, index: int, run: "re.Pattern[str]", maximum: int) ->
         return -1
     return end
 
+
+
+def _xml_attr_value(match: "re.Match[str]") -> str:
+    value = match.group("dq")
+    return value if value is not None else (match.group("sq") or "")
 
 
 def _luhn(candidate: str) -> bool:
@@ -870,15 +879,49 @@ class Redactor:
             return None
         if tag[0] in "/!?":
             return tag_end + 1, text[index : tag_end + 1]
-        tag_name = tag.split(None, 1)[0]
+        tag_name = tag.split(None, 1)[0].rstrip("/")
         local_name = tag_name.split(":")[-1]
-        if not _is_secret_key(local_name):
+        raw_tag = text[index : tag_end + 1]
+        # Name/value pairs in attributes: <add key="DbPassword" value="..."/>,
+        # <property name="password" value="..."/>.
+        names = {}
+        for attr in _XML_ATTR.finditer(raw_tag):
+            names[attr.group("name").lower()] = attr
+        label = names.get("key") or names.get("name")
+        labelled_secret = label is not None and _is_secret_key(_xml_attr_value(label))
+        value_attr = names.get("value")
+        if labelled_secret and value_attr is not None:
+            secret = _xml_attr_value(value_attr)
+            if (
+                secret
+                and not is_placeholder(secret)
+                and _is_meaningful_assignment_secret(secret)
+            ):
+                group = "dq" if value_attr.group("dq") is not None else "sq"
+                start, stop = value_attr.start(group), value_attr.end(group)
+                return tag_end + 1, (
+                    raw_tag[:start] + self._emit("password_assignment", secret) + raw_tag[stop:]
+                )
+            return tag_end + 1, raw_tag
+        if not (_is_secret_key(local_name) or labelled_secret):
             return None
+        if raw_tag.endswith("/>"):
+            return tag_end + 1, raw_tag
         close_tag = "</" + tag_name + ">"
-        close = text.find("<", tag_end + 1)
+        body_start = tag_end + 1
+        cdata = lower.startswith("<![cdata[", body_start)
+        if cdata:
+            cdata_end = text.find("]]>", body_start + 9, body_start + 9 + 8192)
+            if cdata_end < 0:
+                return tag_end + 1, raw_tag
+            value_start, value_stop = body_start + 9, cdata_end
+            close = cdata_end + 3
+        else:
+            close = text.find("<", body_start, body_start + 8192)
+            value_start, value_stop = body_start, close
         if close < 0 or not lower.startswith(close_tag.lower(), close):
-            return tag_end + 1, text[index : tag_end + 1]
-        value = text[tag_end + 1 : close]
+            return tag_end + 1, raw_tag
+        value = text[value_start:value_stop]
         if (
             not value
             or is_placeholder(value.strip())
@@ -889,10 +932,34 @@ class Redactor:
         end = close + len(close_tag)
         return (
             end,
-            text[index : tag_end + 1]
+            text[index:value_start]
             + self._emit("password_assignment", value)
-            + text[close:end],
+            + text[value_stop:end],
         )
+
+    def _scan_xml_escaped(self, text: str, lower: str, index: int):
+        """&lt;password&gt;value&lt;/password&gt; as XML appears inside HTML or logs."""
+        match = _XML_ESCAPED_OPEN.match(lower, index)
+        if match is None:
+            return None
+        name = text[match.start("name") : match.end("name")]
+        if not _is_secret_key(name.split(":")[-1]):
+            return None
+        close_tag = "&lt;/" + name.lower() + "&gt;"
+        body_start = match.end()
+        close = lower.find("&lt;", body_start, body_start + 8192)
+        if close < 0 or not lower.startswith(close_tag, close):
+            return None
+        value = text[body_start:close]
+        if (
+            not value
+            or is_placeholder(value.strip())
+            or not _is_meaningful_assignment_secret(value)
+        ):
+            return None
+        end = close + len(close_tag)
+        replacement = self._emit("password_assignment", value)
+        return end, text[index:body_start] + replacement + text[close:end]
 
     def _scan_private_key(self, text: str, lower: str, index: int):
         if not lower.startswith("-----begin ", index):
@@ -2243,7 +2310,13 @@ class Redactor:
                 ):
                     found = self._scan_long_flag(text, lower, index)
             elif ch in "?&#":
-                if has_query:
+                if (
+                    ch == "&"
+                    and "password_assignment" in active
+                    and lower.startswith("&lt;", index)
+                ):
+                    found = self._scan_xml_escaped(text, lower, index)
+                if found is None and has_query:
                     found = self._scan_query(text, index)
             elif ch == "/":
                 if has_url and lower.startswith("//", index):
