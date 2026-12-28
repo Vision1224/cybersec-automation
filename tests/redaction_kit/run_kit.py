@@ -43,10 +43,16 @@ SHAPES = {
 
 if "--time-one" in sys.argv:
     unit = SHAPES[sys.argv[sys.argv.index("--time-one") + 1]]
-    line = (unit * (MB // len(unit) + 1))[:MB]
-    t0 = time.perf_counter()
-    redact(line)
-    print(time.perf_counter() - t0)
+    # v3: best of two runs at 256 KiB and at 1 MiB, printed as "small big".
+    def best(n):
+        line = (unit * (n // len(unit) + 1))[:n]
+        out = []
+        for _ in range(2):
+            t0 = time.perf_counter()
+            redact(line)
+            out.append(time.perf_counter() - t0)
+        return min(out)
+    print(best(MB // 4), best(MB))
     sys.exit(0)
 
 hide = json.load(open(os.path.join(HERE, "must_hide.json"), encoding="utf-8"))
@@ -65,18 +71,28 @@ for c in keep:
     if out != c["text"]:
         (res["keep_fail"] if c.get("gate", True) else res["keep_policy_changed"]).append(c["text"])
 
+# v3 (Dec 28): a fixed 1 s limit failed on a slower CI runner for linear code, so
+# the gate is now growth plus a loose ceiling. Linear code grows about 4x from
+# 256 KiB to 1 MiB; quadratic code grows about 16x.
+CEILING_S = 3.0
+MAX_GROWTH = 6.0
 for label in SHAPES:
     try:
         p = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), repo, "--time-one", label],
-                           capture_output=True, text=True, timeout=15)
-        dt = float(p.stdout.strip().splitlines()[-1])
+                           capture_output=True, text=True, timeout=30)
+        small, big = (float(x) for x in p.stdout.strip().splitlines()[-1].split())
     except subprocess.TimeoutExpired:
-        dt = 15.0
+        small, big = 0.0, 30.0
     except Exception:
-        dt = -1.0
-    res["timings"][label] = round(dt, 3)
-    if dt >= 1.0 or dt < 0:
-        res["time_fail"].append(f"{label}: " + (">=15s" if dt >= 15 else ("error" if dt < 0 else f"{dt:.2f}s")))
+        small, big = 0.0, -1.0
+    growth = big / small if small > 0 else 0.0
+    res["timings"][label] = {"256KiB": round(small, 3), "1MiB": round(big, 3), "growth": round(growth, 1)}
+    if big < 0:
+        res["time_fail"].append(f"{label}: error")
+    elif big >= CEILING_S:
+        res["time_fail"].append(f"{label}: 1 MiB took {big:.2f}s (ceiling {CEILING_S}s)")
+    elif big >= 0.25 and growth >= MAX_GROWTH:
+        res["time_fail"].append(f"{label}: grew {growth:.1f}x from 256 KiB to 1 MiB")
 
 gated_keep = sum(1 for c in keep if c.get("gate", True))
 gated_hide = sum(1 for c in hide if c.get("gate", True))
@@ -84,7 +100,7 @@ res["counts"] = {"must_hide_gated": gated_hide, "must_keep_gated": gated_keep, "
 res["green"] = not (res["hide_fail"] or res["keep_fail"] or res["time_fail"] or res["idempotence_fail"])
 print(f"{name}: hidden {gated_hide - len(res['hide_fail'])}/{gated_hide}, "
       f"kept {gated_keep - len(res['keep_fail'])}/{gated_keep}, "
-      f"1 MiB shapes under 1 s {len(SHAPES) - len(res['time_fail'])}/{len(SHAPES)}, "
+      f"long-line shapes linear {len(SHAPES) - len(res['time_fail'])}/{len(SHAPES)}, "
       f"idempotence failures {len(res['idempotence_fail'])} -> {'GREEN' if res['green'] else 'RED'}")
 if "--json" in sys.argv:
     json.dump(res, open(sys.argv[sys.argv.index("--json") + 1], "w"), indent=1, ensure_ascii=False)
