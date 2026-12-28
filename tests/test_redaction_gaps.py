@@ -171,9 +171,9 @@ def test_cookie_header_redacts_every_value_but_keeps_names():
     )
     assert "FAKECOOKIE3" not in redacted
     assert "session=" in redacted
-    assert "Path=" in redacted
+    assert "Path=/app" in redacted
     assert "HttpOnly" in redacted
-    assert counts["cookie_header"] == 2
+    assert counts["cookie_header"] == 1
 
 
 def test_login_password_flags_outside_login_commands_stay_readable():

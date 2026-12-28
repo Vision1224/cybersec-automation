@@ -67,17 +67,23 @@ DEFAULT_PATTERNS = (
     "github_token",
     "slack_token",
     "jwt",
+    "vendor_token",
     "bearer_token",
     "basic_auth",
+    "authorization_header",
     "password_assignment",
     "login_password",
     "passphrase_assignment",
     "env_secret_assignment",
     "cookie_header",
     "windows_net_user",
+    "windows_net_use",
+    "windows_net_use_user",
     "mysql_password",
     "sshpass_password",
     "curl_user_password",
+    "powershell_secure_string",
+    "openssl_passout",
     "url_secret_param",
     "azure_storage_key",
     "db_url",
@@ -105,6 +111,13 @@ def is_placeholder(value: str) -> bool:
     """Return True only for placeholders emitted by this redactor."""
     return bool(PLACEHOLDER_RE.fullmatch(value.strip()))
 
+
+def _inside_placeholder(match: "re.Match[str]") -> bool:
+    for placeholder in PLACEHOLDER_RE.finditer(match.string):
+        if placeholder.start() <= match.start() < placeholder.end():
+            return True
+    return False
+
 # Dictionary keys whose whole value is treated as a secret regardless of format.
 SENSITIVE_KEYS = frozenset(
     {
@@ -127,6 +140,80 @@ SENSITIVE_KEYS = frozenset(
         "refresh_token",
     }
 )
+
+# Key names are matched by suffix so DB_PASSWORD, dbPassword, X-Api-Key and
+# secretKey are all covered without redacting identifiers such as secretId.
+_SECRET_KEY_SUFFIXES = (
+    "password",
+    "passwd",
+    "pwd",
+    "passphrase",
+    "secret",
+    "token",
+    "apikey",
+    "api_key",
+    "api-key",
+    "secretkey",
+    "secret_key",
+    "secret-key",
+    "privatekey",
+    "private_key",
+    "private-key",
+    "accesskey",
+    "access_key",
+    "access-key",
+    "_key",
+    "credential",
+    "credentials",
+    "authorization",
+)
+
+_SECRET_KEY_PATTERN = (
+    r"[A-Za-z0-9_.-]*(?:password|passwd|pwd|passphrase|secret|token"
+    r"|api[_-]?key|apikey|secret[_-]?key|private[_-]?key|access[_-]?key"
+    r"|credentials?|_key|(?<![A-Za-z0-9])key)\b"
+)
+
+_BENIGN_SECRET_VALUES = frozenset(
+    {
+        "true",
+        "false",
+        "yes",
+        "no",
+        "on",
+        "off",
+        "null",
+        "none",
+        "nil",
+        "ok",
+        "success",
+        "succeeded",
+        "failed",
+        "failure",
+        "error",
+        "unknown",
+        "value",
+        "enabled",
+        "disabled",
+    }
+)
+
+
+def _is_secret_key(key: str) -> bool:
+    normalized = key.strip().lower()
+    return normalized in SENSITIVE_KEYS or normalized.endswith(_SECRET_KEY_SUFFIXES)
+
+
+def _is_meaningful_secret(value: str) -> bool:
+    cleaned = value.strip().strip("\"'").strip()
+    if not cleaned:
+        return False
+    lowered = cleaned.lower()
+    if lowered in _BENIGN_SECRET_VALUES:
+        return False
+    if lowered.isdigit() and int(lowered) <= 65535:
+        return False
+    return True
 
 
 def _luhn(candidate: str) -> bool:
@@ -170,12 +257,49 @@ class Pattern:
     context: Optional[Callable[["re.Match[str]"], bool]] = None
 
 
-_COOKIE_HEADER_RE = re.compile(r"(?i)\b(?:Set-Cookie|Cookie)\s*:")
+_COOKIE_HEADER_RE = re.compile(
+    r"(?i)(?P<header>\b(?:Set-Cookie|Cookie)\s*:\s*)(?P<value>[^\r\n]*)"
+)
+_COOKIE_JSON_RE = re.compile(
+    r"(?i)(?P<prefix>[\"']?(?P<key>set-cookie|cookie)[\"']?\s*:\s*)"
+    r"(?P<quote>[\"'])(?P<value>.*?)(?P=quote)"
+)
+_COOKIE_PAIR_RE = re.compile(r"(?P<name>[^=;\s]+)=(?P<value>[^;\s]*)")
 
 
-def _in_cookie_header(match: "re.Match[str]") -> bool:
-    line_start = match.string.rfind("\n", 0, match.start()) + 1
-    return bool(_COOKIE_HEADER_RE.search(match.string[line_start:match.start()]))
+def _redact_cookie_value(
+    value: str,
+    *,
+    set_cookie: bool,
+    make_placeholder: Callable[[str, str], str],
+) -> Tuple[str, int]:
+    """Redact cookie values only, leaving Set-Cookie attributes intact."""
+
+    segments = value.split(";")
+    output: List[str] = []
+    count = 0
+    for index, segment in enumerate(segments):
+        if set_cookie and index > 0:
+            output.append(segment)
+            continue
+        leading = segment[: len(segment) - len(segment.lstrip())]
+        body = segment[len(leading) :]
+        match = _COOKIE_PAIR_RE.match(body)
+        if match is None:
+            output.append(segment)
+            if not set_cookie and index > 0:
+                output.extend(segments[index + 1 :])
+                break
+            continue
+        secret = match.group("value")
+        replacement = secret
+        if secret and not is_placeholder(secret):
+            replacement = make_placeholder("cookie_header", secret)
+        if replacement != secret:
+            count += 1
+            body = match.group("name") + "=" + replacement + body[match.end() :]
+        output.append(leading + body)
+    return ";".join(output), count
 
 
 _PATTERNS: Dict[str, Pattern] = {
@@ -201,11 +325,24 @@ _PATTERNS: Dict[str, Pattern] = {
         re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"),
     ),
     "slack_token": Pattern(
-        "slack_token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b")
+        "slack_token",
+        re.compile(
+            r"\b(?:xox[abprs]-[A-Za-z0-9-]{10,}"
+            r"|https://hooks\.slack\.com/services/[A-Za-z0-9/_-]+)\b"
+        ),
     ),
     "jwt": Pattern(
         "jwt",
         re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b"),
+    ),
+    "vendor_token": Pattern(
+        "vendor_token",
+        re.compile(
+            r"\b(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{4,}"
+            r"|sk-(?:proj-)?[A-Za-z0-9_-]{8,}"
+            r"|AIza[0-9A-Za-z_-]{4,}"
+            r"|(?:FwoGZXIvYXdz|IQoJb3JpZ2luX2Vj)[A-Za-z0-9+/=]{20,})\b"
+        ),
     ),
     "bearer_token": Pattern(
         "bearer_token",
@@ -220,22 +357,31 @@ _PATTERNS: Dict[str, Pattern] = {
         ),
         preserve_prefix=True,
     ),
+    "authorization_header": Pattern(
+        "authorization_header",
+        re.compile(
+            r"(?i)\b(?:Proxy-)?Authorization\s*:\s*(?:Bearer|Token)\s+"
+            r"(?P<secret>\S+)"
+        ),
+        preserve_prefix=True,
+    ),
     "password_assignment": Pattern(
         "password_assignment",
         re.compile(
-            r"(?i)\b(?:password|passwd|pwd|secret|api[_-]?key|apikey|access[_-]?token"
-            r"|auth[_-]?token|client[_-]?secret)\b[\"']?\s*[=:]\s*"
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|[^\s,;&}]{3,})"
+            r"(?i)(?P<key>[\"']?" + _SECRET_KEY_PATTERN + r"[\"']?)\s*[=:]\s*"
+            r"(?P<secret>\"[^\"]*\"|'[^']*'|[^\n,;&}]+)"
         ),
         preserve_prefix=True,
+        validator=_is_meaningful_secret,
     ),
     "login_password": Pattern(
         "login_password",
         re.compile(
-            r"(?i)\blogin\b[^\n]*?\s(?:-p\s*|--password(?:=|\s+))"
+            r"(?i)\b(?:login|psexec(?:64)?)\b[^\n]*?\s(?:-p\s*|--password(?:=|\s+))"
             r"(?P<secret>\"[^\"]*\"|'[^']*'|\S+)"
         ),
         preserve_prefix=True,
+        validator=_is_meaningful_secret,
     ),
     "passphrase_assignment": Pattern(
         "passphrase_assignment",
@@ -244,26 +390,19 @@ _PATTERNS: Dict[str, Pattern] = {
             r"(?P<secret>\"[^\"]*\"|'[^']*'|[^\n,;]+)"
         ),
         preserve_prefix=True,
+        validator=_is_meaningful_secret,
     ),
     "env_secret_assignment": Pattern(
         "env_secret_assignment",
         re.compile(
             r"(?i)(?:\b(?:set|setx|export)\s+|\$env:)"
-            r"(?-i:(?=[A-Za-z0-9_]*[A-Z_]))"
-            r"(?P<name>[A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|KEY))"
-            r"\s*(?:=|\s)\s*"
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|[^\s,;&}]+)"
+            r"(?P<key>" + _SECRET_KEY_PATTERN + r")\s*(?:=|\s)\s*"
+            r"(?P<secret>\"[^\"]*\"|'[^']*'|[^\n,;&}]+)"
         ),
         preserve_prefix=True,
+        validator=_is_meaningful_secret,
     ),
-    "cookie_header": Pattern(
-        "cookie_header",
-        re.compile(
-            r"(?P<name>[A-Za-z0-9_.-]+)=(?P<secret>[^;\r\n]*)"
-        ),
-        preserve_prefix=True,
-        context=_in_cookie_header,
-    ),
+    "cookie_header": Pattern("cookie_header", re.compile(r"(?!)")),
     "windows_net_user": Pattern(
         "windows_net_user",
         re.compile(
@@ -273,13 +412,32 @@ _PATTERNS: Dict[str, Pattern] = {
         ),
         preserve_prefix=True,
     ),
-    "mysql_password": Pattern(
-        "mysql_password",
+    "windows_net_use": Pattern(
+        "windows_net_use",
         re.compile(
-            r"(?i)\bmysql(?:dump|admin|sh)?\b[^\n]*?\s-p\s*"
+            r"(?i)\bnet\s+use\s+\S+\s+"
+            r"(?P<secret>\"[^\"]*\"|'[^']*'|\S+)"
+            r"(?=\s+/user:)"
+        ),
+        preserve_prefix=True,
+    ),
+    "windows_net_use_user": Pattern(
+        "windows_net_use_user",
+        re.compile(
+            r"(?i)\bnet\s+use\s+\S+\s+/user:\S+\s+"
             r"(?P<secret>\"[^\"]*\"|'[^']*'|\S+)"
         ),
         preserve_prefix=True,
+    ),
+    "mysql_password": Pattern(
+        "mysql_password",
+        re.compile(
+            r"(?i)\bmysql(?:dump|admin|sh)?\b\s+"
+            r"(?:-[^\n]*?\s)?(?:-p\s*|--password(?:=|\s+))"
+            r"(?P<secret>\"[^\"]*\"|'[^']*'|\S+)"
+        ),
+        preserve_prefix=True,
+        validator=_is_meaningful_secret,
     ),
     "sshpass_password": Pattern(
         "sshpass_password",
@@ -288,11 +446,28 @@ _PATTERNS: Dict[str, Pattern] = {
             r"(?P<secret>\"[^\"]*\"|'[^']*'|\S+)"
         ),
         preserve_prefix=True,
+        validator=_is_meaningful_secret,
     ),
     "curl_user_password": Pattern(
         "curl_user_password",
         re.compile(
             r"(?i)\bcurl\b[^\n]*?\s(?:-u|--user)\s*[^\s:]+:"
+            r"(?P<secret>\"[^\"]*\"|'[^']*'|\S+)"
+        ),
+        preserve_prefix=True,
+    ),
+    "powershell_secure_string": Pattern(
+        "powershell_secure_string",
+        re.compile(
+            r"(?i)\bConvertTo-SecureString\s+(?:-String\s+)?"
+            r"(?P<secret>\"[^\"]*\"|'[^']*'|\S+)"
+        ),
+        preserve_prefix=True,
+    ),
+    "openssl_passout": Pattern(
+        "openssl_passout",
+        re.compile(
+            r"(?i)(?<!\w)-passout\s+(?:pass:)?"
             r"(?P<secret>\"[^\"]*\"|'[^']*'|\S+)"
         ),
         preserve_prefix=True,
@@ -304,6 +479,7 @@ _PATTERNS: Dict[str, Pattern] = {
             r"(?P<secret>[^&#;\s\"']+)"
         ),
         preserve_prefix=True,
+        validator=_is_meaningful_secret,
     ),
     "azure_storage_key": Pattern(
         "azure_storage_key",
@@ -315,7 +491,10 @@ _PATTERNS: Dict[str, Pattern] = {
     ),
     "db_url": Pattern(
         "db_url",
-        re.compile(r"(?i)\b(?P<prefix>[a-z][a-z0-9+.-]*://[^/\s:@]+:)(?P<secret>[^@\s/]+)@"),
+        re.compile(
+            r"(?i)\b(?P<prefix>[a-z][a-z0-9+.-]*://[^:/\s@]*:)"
+            r"(?P<secret>[^ \r\n]+)@"
+        ),
         preserve_prefix=True,
     ),
     "credit_card": Pattern(
@@ -325,7 +504,11 @@ _PATTERNS: Dict[str, Pattern] = {
     ),
     "ssn": Pattern("ssn", re.compile(r"\b\d{3}-\d{2}-\d{4}\b")),
     "email": Pattern(
-        "email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+        "email",
+        re.compile(
+            r"(?<![A-Za-z0-9._%+*-])"
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"
+        ),
     ),
     "phone": Pattern(
         "phone",
@@ -436,9 +619,44 @@ class Redactor:
         ).hexdigest()[:12]
         return f"<ID:{name}:{digest}>"
 
+    def _redact_cookie_headers(self, text: str) -> Tuple[str, Dict[str, int]]:
+        counts: Counter = Counter()
+
+        def _sub(match: "re.Match[str]") -> str:
+            set_cookie = match.group("header").lower().startswith("set-cookie")
+            value, found = _redact_cookie_value(
+                match.group("value"),
+                set_cookie=set_cookie,
+                make_placeholder=self._placeholder,
+            )
+            if found:
+                counts["cookie_header"] += found
+            return match.group("header") + value
+
+        return _COOKIE_HEADER_RE.sub(_sub, text), dict(counts)
+
+    def _redact_cookie_json(self, text: str) -> Tuple[str, Dict[str, int]]:
+        counts: Counter = Counter()
+
+        def _sub(match: "re.Match[str]") -> str:
+            key = match.group("key").lower()
+            value, found = _redact_cookie_value(
+                match.group("value"),
+                set_cookie=key == "set-cookie",
+                make_placeholder=self._placeholder,
+            )
+            if found:
+                counts["cookie_header"] += found
+            quote = match.group("quote")
+            return match.group("prefix") + quote + value + quote
+
+        return _COOKIE_JSON_RE.sub(_sub, text), dict(counts)
+
     def _replace(
         self, pattern: Pattern, match: "re.Match[str]", stable_identity: bool = False
     ) -> str:
+        if _inside_placeholder(match):
+            return match.group(0)
         if pattern.context is not None and not pattern.context(match):
             return match.group(0)
         groupdict = match.groupdict()
@@ -472,6 +690,13 @@ class Redactor:
         counts: Counter = Counter()
         result = text
         for pattern in patterns:
+            if pattern.name == "cookie_header":
+                result, found = self._redact_cookie_headers(result)
+                counts.update(found)
+                result, found = self._redact_cookie_json(result)
+                counts.update(found)
+                continue
+
             def _sub(match: "re.Match[str]", pattern: Pattern = pattern) -> str:
                 replaced = self._replace(pattern, match, stable_identity=stable_identity)
                 if replaced != match.group(0):
@@ -503,19 +728,36 @@ class Redactor:
         if isinstance(value, dict):
             redacted: Dict[str, Any] = {}
             for key, item in value.items():
-                if (
-                    isinstance(key, str)
-                    and key.strip().lower() in SENSITIVE_KEYS
-                    and isinstance(item, str)
-                    and item
-                    and not is_placeholder(item)
-                ):
-                    counts["secret_field"] += 1
-                    redacted[key] = self._placeholder("secret_field", item)
-                else:
-                    redacted[key] = self.redact_value(
-                        item, counts, stable_identity=stable_identity
-                    )
+                if isinstance(key, str):
+                    lower = key.strip().lower()
+                    if (
+                        lower in {"cookie", "set-cookie"}
+                        and isinstance(item, str)
+                        and item
+                        and not is_placeholder(item)
+                    ):
+                        cookie_value, found = _redact_cookie_value(
+                            item,
+                            set_cookie=lower == "set-cookie",
+                            make_placeholder=self._placeholder,
+                        )
+                        if found:
+                            counts["cookie_header"] += found
+                        redacted[key] = cookie_value
+                        continue
+                    if (
+                        _is_secret_key(key)
+                        and isinstance(item, str)
+                        and item
+                        and not is_placeholder(item)
+                        and _is_meaningful_secret(item)
+                    ):
+                        counts["secret_field"] += 1
+                        redacted[key] = self._placeholder("secret_field", item)
+                        continue
+                redacted[key] = self.redact_value(
+                    item, counts, stable_identity=stable_identity
+                )
             return redacted
         if isinstance(value, (list, tuple)):
             return [

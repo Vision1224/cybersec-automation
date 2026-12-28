@@ -229,6 +229,21 @@ def test_markdown_neutralises_raw_html():
     assert "a\\|b" in markdown
 
 
+def test_markdown_escapes_image_and_link_syntax_in_user_values():
+    report = _report_with_payloads()
+    payload = "![x](https://example.invalid/p.png)"
+    report["incidents"][0]["title"] = payload
+    report["incidents"][0]["entities"]["user"] = payload
+    report["findings"][0]["rule_name"] = payload
+    markdown = render_markdown(report)
+    heading = next(line for line in markdown.splitlines() if line.startswith("### INC-"))
+    assert payload not in heading
+    assert "!\\[x\\](https://example.invalid/p.png)" in heading
+    assert "!\\[x\\](https://example.invalid/p.png)" in markdown
+    # Code spans are safe even when the value contains Markdown syntax.
+    assert "`![x](https://example.invalid/p.png)`" in markdown
+
+
 def test_markdown_and_html_sections_are_consistent():
     report = _report_with_payloads()
     markdown = render_markdown(report)

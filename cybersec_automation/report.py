@@ -264,6 +264,8 @@ def _text(value: Any) -> str:
     text = text.replace("\\", "\\\\")
     for char, entity in (("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("|", "\\|")):
         text = text.replace(char, entity)
+    for char in ("`", "*", "[", "]", "!", "~"):
+        text = text.replace(char, "\\" + char)
     return _Safe(text)
 
 
