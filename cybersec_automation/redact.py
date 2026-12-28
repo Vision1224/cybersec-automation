@@ -548,6 +548,7 @@ _IPV4_RUN = re.compile(r"[0-9.]{1,%d}" % (_IPV4_MAX + 1))
 _IPV6_MAX = 45
 _IPV6_RUN = re.compile(r"[0-9a-fA-F:]{1,%d}" % (_IPV6_MAX + 1))
 # At least four digits within the next 32 characters of phone/card punctuation.
+_CONTAINER_VALUE = re.compile(r"[^,)\]}\r\n]*")
 _QUERY_KEY = re.compile(r"[^= \t\r\n&?#]*")
 _SSN_RE = re.compile(r"\d{3}-\d{2}-\d{4}")
 _FOUR_DIGITS = re.compile(r"(?:[\-. ()+]*[0-9]){4}")
@@ -1831,6 +1832,16 @@ class Redactor:
             "env_secret_assignment", value
         )
 
+    def _unquoted_value_end(self, text: str, cursor: int, quoted_key: bool) -> int:
+        """End of an unquoted value: the line end, or inside a printed dict, list or
+        tuple (quoted key) the next ',', ')', ']' or '}', so the container survives."""
+        if quoted_key:
+            end = _CONTAINER_VALUE.match(text, cursor).end()
+            while end > cursor and text[end - 1] in " \t":
+                end -= 1
+            return end
+        return self._line_end(text, cursor)
+
     def _scan_assignment(self, text: str, lower: str, index: int):
         if not self._at_word_start(text, index):
             return None
@@ -1844,12 +1855,26 @@ class Redactor:
         if normalized in {"authorization", "proxy-authorization"}:
             return None
         cursor = key_end
+        # A quoted key, as Python and many loggers print dicts and header lists:
+        # {'password': 'x'}, {"X-Api-Key": "x"} in free text, [('x-auth-token', 'x')].
+        opening = text[index - 1] if index > 0 else ""
+        quoted_key = opening in "\"'" and opening != "" and text.startswith(opening, key_end)
+        if quoted_key:
+            cursor = key_end + 1
         while cursor < len(text) and text[cursor] in " \t":
             cursor += 1
         if text.startswith("=", cursor) or text.startswith(":", cursor):
             cursor += 1
         elif lower.startswith("%3d", cursor):
             cursor += 3
+        elif (
+            quoted_key
+            and text.startswith(",", cursor)
+            and index >= 2
+            and text[index - 2] in "(["
+        ):
+            # ('x-auth-token', 'value') or ["password", "value"]: a pair.
+            cursor += 1
         else:
             return None
         while cursor < len(text) and text[cursor] in " \t":
@@ -1890,9 +1915,7 @@ class Redactor:
             or normalized in {"pwd", "oldpwd"}
         )
         if env_style:
-            value_end = text.find("\n", cursor)
-            if value_end < 0:
-                value_end = len(text)
+            value_end = self._unquoted_value_end(text, cursor, quoted_key)
             value = text[cursor:value_end].strip()
             if not value or is_placeholder(value):
                 return None
@@ -1904,9 +1927,7 @@ class Redactor:
             if normalized == "aws_secret_access_key":
                 name = "aws_secret_key"
         else:
-            value_end = text.find("\n", cursor)
-            if value_end < 0:
-                value_end = len(text)
+            value_end = self._unquoted_value_end(text, cursor, quoted_key)
             value = text[cursor:value_end].strip()
             if not value or is_placeholder(value):
                 return None
