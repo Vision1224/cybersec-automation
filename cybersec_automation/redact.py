@@ -583,6 +583,10 @@ _XML_ATTR = re.compile(
 _XML_ESCAPED_OPEN = re.compile(r"&lt;(?P<name>[a-z_][\w:.-]{0,63})&gt;")
 _XML_TAG = re.compile(r"<[^<>]{0,4096}>")
 _CONTAINER_VALUE = re.compile(r"[^,)\]}\r\n]*")
+# Connection strings: "Server=s;Password=x;Database=d", in an attribute or alone.
+_CONN_PAIRS_BEFORE = re.compile(r"(?:\s*[A-Za-z][A-Za-z0-9 _.]{0,63}=[^;\"'\r\n]{0,1024};)*\s*")
+_CONN_STOP = re.compile(r"[;\"'\r\n]")
+_CONN_NEXT_KEY = re.compile(r"\s*[A-Za-z][A-Za-z0-9 _.]{0,63}=")
 _QUERY_KEY = re.compile(r"[^= \t\r\n&?#]*")
 _SSN_RE = re.compile(r"\d{3}-\d{2}-\d{4}")
 _FOUR_DIGITS = re.compile(r"(?:[\-. ()+]*[0-9]){4}")
@@ -2083,6 +2087,42 @@ class Redactor:
             return line_end, line[:start] + self._emit("password_assignment", secret)
         return None
 
+    def _connection_value_end(self, text: str, key_start: int, cursor: int) -> int:
+        """In a connection string, where a password value ends; -1 if not in one.
+
+        The key is in a connection string when it follows ';' or a quote that opens
+        the string ('connectionString="Server=s;Password=x;"'). The value then ends at
+        a ';' that begins the next 'key=' pair, at a ';' or the opening quote that
+        closes the string, or at the line end. A ';' inside the password is kept in
+        it."""
+        line_start = max(text.rfind("\n", max(0, key_start - 512), key_start) + 1, key_start - 512)
+        opener = ""
+        q = max(text.rfind('"', line_start, key_start), text.rfind("'", line_start, key_start))
+        if (q >= 0 and text.count(text[q], line_start, q) % 2 == 0
+                and _CONN_PAIRS_BEFORE.fullmatch(text, q + 1, key_start)):
+            opener = text[q]
+        elif not (key_start > 0 and text[key_start - 1] == ";"):
+            return -1
+        line_end = self._line_end(text, cursor)
+        pos = cursor
+        while True:
+            stop = _CONN_STOP.search(text, pos, line_end)
+            if stop is None:
+                return line_end
+            ch = text[stop.start()]
+            if ch in "\"'":
+                if ch == opener:
+                    return stop.start()
+                pos = stop.start() + 1
+                continue
+            if ch in "\r\n":
+                return stop.start()
+            after = stop.start() + 1
+            if (after >= line_end or text[after] in opener + " \t/>"
+                    or _CONN_NEXT_KEY.match(text, after, line_end)):
+                return stop.start()
+            pos = after
+
     def _unquoted_value_end(
         self, text: str, cursor: int, quoted_key: bool, word_value: bool = False
     ) -> int:
@@ -2204,7 +2244,11 @@ class Redactor:
             or normalized in {"pwd", "oldpwd"}
         )
         if env_style:
-            value_end = self._unquoted_value_end(text, cursor, quoted_key, force_word)
+            value_end = -1
+            if not quoted_key and not force_word:
+                value_end = self._connection_value_end(text, index, cursor)
+            if value_end < 0:
+                value_end = self._unquoted_value_end(text, cursor, quoted_key, force_word)
             value = text[cursor:value_end].strip()
             if not value or is_placeholder(value):
                 return None
@@ -2216,7 +2260,11 @@ class Redactor:
             if normalized == "aws_secret_access_key":
                 name = "aws_secret_key"
         else:
-            value_end = self._unquoted_value_end(text, cursor, quoted_key, force_word)
+            value_end = -1
+            if not quoted_key and not force_word:
+                value_end = self._connection_value_end(text, index, cursor)
+            if value_end < 0:
+                value_end = self._unquoted_value_end(text, cursor, quoted_key, force_word)
             value = text[cursor:value_end].strip()
             if not value or is_placeholder(value):
                 return None
