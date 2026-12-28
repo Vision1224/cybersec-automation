@@ -5,16 +5,18 @@ and are built from every independent-review finding so far. Do not edit the tabl
 make a test pass; fix the redactor. A case with "gate": false is a documented known
 limit and is reported, not enforced.
 """
+import importlib
 import json
 import os
-import subprocess
 import sys
 
 import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-HIDE = json.load(open(os.path.join(HERE, "must_hide.json"), encoding="utf-8"))
-KEEP = json.load(open(os.path.join(HERE, "must_keep.json"), encoding="utf-8"))
+with open(os.path.join(HERE, "must_hide.json"), encoding="utf-8") as _fh:
+    HIDE = json.load(_fh)
+with open(os.path.join(HERE, "must_keep.json"), encoding="utf-8") as _fh:
+    KEEP = json.load(_fh)
 
 try:
     from cybersec_automation.redact import RedactionPolicy, Redactor
@@ -46,40 +48,19 @@ def test_harmless_text_is_unchanged(case):
     assert redact(case["text"]) == case["text"]
 
 
-SHAPES = {
-    "a-": "a-", "a.": "a.", "a_": "a_", "a/": "a/", "a=": "a=", "a:": "a:", "a@": "a@",
-    "a;": "a;", "a space": "a ", "backslash-quote": '\\"', "quote": '"',
-    "base64": "QUJDRGVmZ2g0NTY3", "alnum": "a1", "letters": "a", "digits": "1",
-    "password=": "password=",
-    # v2 (Dec 28): shapes that escaped v1 on support 698e63f (slow or crash)
-    "key: ": "key: ", "json-open": '{"a":', "eq-quote": '="', "xml-open": "<password>",
-    "userinfo": "u:p@", "query-amp": "&x=", "bearer": "Bearer ", "cli-password": "--password ",
-    "pem-begin": "-----BEGIN ", "alnum-dash": "a1-", "pct-encoded": "token%3D", "pw-comma": "password=a,",
-}
+sys.path.insert(0, HERE)
+kit_timing = importlib.import_module("kit_timing")
+
+# The repo under test is the checkout this file lives in (tests/redaction_kit/ -> repo root),
+# not whatever package happens to be installed.
+REPO = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir))
 
 
-@pytest.mark.parametrize("label", list(SHAPES))
-def test_one_mib_line_is_linear_time(label):
-    """v3: growth from 256 KiB to 1 MiB under 6x, and 1 MiB under 3 s."""
-    unit = SHAPES[label]
-    code = (
-        "import sys, time\n"
-        f"{_IMPORT}\n"
-        f"u = {unit!r}\n"
-        "def best(n):\n"
-        "    s = (u * (n // len(u) + 1))[:n]\n"
-        "    r = []\n"
-        "    for _ in range(2):\n"
-        "        t = time.perf_counter(); f(s); r.append(time.perf_counter() - t)\n"
-        "    return min(r)\n"
-        "print(best(262144), best(1048576))\n"
-    )
-    try:
-        p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
-    except subprocess.TimeoutExpired:
-        pytest.fail(f"{label}: long lines did not finish within 30 s")
-    assert p.returncode == 0, p.stderr
-    small, big = (float(x) for x in p.stdout.strip().splitlines()[-1].split())
-    assert big < 3.0, f"{label}: 1 MiB took {big:.2f}s"
-    if big >= 0.25:
-        assert big / small < 6.0, f"{label}: grew {big / small:.1f}x from 256 KiB to 1 MiB"
+@pytest.mark.parametrize("label", list(kit_timing.SHAPES))
+def test_long_line_is_hidden_and_linear(label):
+    """v4: planted secrets hidden at three sizes, growth per step under 5x, fitted
+    exponent under 1.2, 1 MiB under 60x a reference loop on the same machine."""
+    result, rc, err = kit_timing.run_shape(REPO, label)
+    assert result is not None, f"{label}: child failed (returncode {rc}): {err}"
+    fails = kit_timing.judge(label, result)
+    assert not fails, "; ".join(fails)
