@@ -28,9 +28,16 @@ normalizer at data you are not authorized to process.
 Redaction is applied during normalization, before artifacts are written.
 
 - Default mode is `mask`; `hash` and `partial` are available.
-- Detected classes: private keys, AWS keys, GitHub/Slack tokens, JWTs, bearer tokens,
-  password/API-key assignments (text and JSON key/value), database URLs with credentials,
-  Luhn-valid card numbers, SSNs, emails and phone numbers.
+- Detected classes: private keys, AWS keys, GitHub/Slack tokens, JWTs, bearer tokens and
+  HTTP Basic `Authorization` headers; password, passphrase, API-key and secret assignments
+  (text and JSON key/value); `set`/`setx`/`export`/`$env:` variables ending in `PASSWORD`,
+  `PASSWD`, `SECRET`, `TOKEN` or `KEY`; Windows `net user <name> <password> /add`; inline
+  passwords in `mysql -p…`, `sshpass -p …` and `curl -u user:password`; credentials in
+  database URLs, URL query parameters (`token`, `key`, `sig`, `signature`, `code`,
+  `session`, `sid`) and Azure storage connection strings or SAS values (`AccountKey`,
+  `SharedAccessSignature`, `sig`); Luhn-valid card numbers, SSNs, emails and phone numbers.
+- Redaction is pattern based, not a compliance control. It covers the common forms listed
+  above and can miss other credential formats. Review artifacts before sharing them.
 - Identity and detection fields (`user`, `src_ip`, `event_type`, `event_id`, process
   names) apply every sensitive pattern. PII values there are replaced with stable
   pseudonyms (`<ID:email:…>`, `<ID:ipv4:…>`) so findings stay actionable and distinct

@@ -68,7 +68,16 @@ DEFAULT_PATTERNS = (
     "slack_token",
     "jwt",
     "bearer_token",
+    "basic_auth",
     "password_assignment",
+    "passphrase_assignment",
+    "env_secret_assignment",
+    "windows_net_user",
+    "mysql_password",
+    "sshpass_password",
+    "curl_user_password",
+    "url_secret_param",
+    "azure_storage_key",
     "db_url",
     "credit_card",
     "ssn",
@@ -192,12 +201,88 @@ _PATTERNS: Dict[str, Pattern] = {
         re.compile(r"(?i)\bBearer\s+(?P<secret>[A-Za-z0-9._~+/=-]{16,})"),
         preserve_prefix=True,
     ),
+    "basic_auth": Pattern(
+        "basic_auth",
+        re.compile(
+            r"(?i)\b(?:Proxy-)?Authorization\s*:\s*Basic\s+"
+            r"(?P<secret>[A-Za-z0-9+/=]{8,})"
+        ),
+        preserve_prefix=True,
+    ),
     "password_assignment": Pattern(
         "password_assignment",
         re.compile(
             r"(?i)\b(?:password|passwd|pwd|secret|api[_-]?key|apikey|access[_-]?token"
             r"|auth[_-]?token|client[_-]?secret)\b[\"']?\s*[=:]\s*"
             r"(?P<secret>\"[^\"]*\"|'[^']*'|[^\s,;&}]{3,})"
+        ),
+        preserve_prefix=True,
+    ),
+    "passphrase_assignment": Pattern(
+        "passphrase_assignment",
+        re.compile(
+            r"(?i)\bpassphrase\b\s*[:=]\s*"
+            r"(?P<secret>\"[^\"]*\"|'[^']*'|[^\n,;]+)"
+        ),
+        preserve_prefix=True,
+    ),
+    "env_secret_assignment": Pattern(
+        "env_secret_assignment",
+        re.compile(
+            r"(?i)(?:\b(?:set|setx|export)\s+|\$env:)"
+            r"(?-i:(?=[A-Za-z0-9_]*[A-Z_]))"
+            r"(?P<name>[A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|KEY))"
+            r"\s*(?:=|\s)\s*"
+            r"(?P<secret>\"[^\"]*\"|'[^']*'|[^\s,;&}]+)"
+        ),
+        preserve_prefix=True,
+    ),
+    "windows_net_user": Pattern(
+        "windows_net_user",
+        re.compile(
+            r"(?i)\bnet\s+user\s+\S+\s+"
+            r"(?P<secret>\"[^\"]*\"|'[^']*'|\S+)"
+            r"(?=\s+/(?:add|delete|domain)\b)"
+        ),
+        preserve_prefix=True,
+    ),
+    "mysql_password": Pattern(
+        "mysql_password",
+        re.compile(
+            r"(?i)\bmysql(?:dump|admin|sh)?\b[^\n]*?\s-p\s*"
+            r"(?P<secret>\"[^\"]*\"|'[^']*'|\S+)"
+        ),
+        preserve_prefix=True,
+    ),
+    "sshpass_password": Pattern(
+        "sshpass_password",
+        re.compile(
+            r"(?i)\bsshpass\b[^\n]*?\s-p\s*"
+            r"(?P<secret>\"[^\"]*\"|'[^']*'|\S+)"
+        ),
+        preserve_prefix=True,
+    ),
+    "curl_user_password": Pattern(
+        "curl_user_password",
+        re.compile(
+            r"(?i)\bcurl\b[^\n]*?\s(?:-u|--user)\s*[^\s:]+:"
+            r"(?P<secret>\"[^\"]*\"|'[^']*'|\S+)"
+        ),
+        preserve_prefix=True,
+    ),
+    "url_secret_param": Pattern(
+        "url_secret_param",
+        re.compile(
+            r"(?i)(?P<prefix>[?&](?:token|key|sig|signature|code|session|sid)=)"
+            r"(?P<secret>[^&#;\s\"']+)"
+        ),
+        preserve_prefix=True,
+    ),
+    "azure_storage_key": Pattern(
+        "azure_storage_key",
+        re.compile(
+            r"(?i)\b(?:AccountKey|SharedAccessSignature)\s*=\s*"
+            r"(?P<secret>[^;&\s\"']+)"
         ),
         preserve_prefix=True,
     ),

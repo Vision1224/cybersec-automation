@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Redaction now covers HTTP Basic authorization headers, `net user` password changes,
+  inline `mysql`/`sshpass`/`curl` credentials, URL query secrets (`token`, `key`, `sig`,
+  `signature`, `code`, `session`, `sid`), Azure storage keys and SAS values, passphrases and
+  `set`/`setx`/`export`/`$env:` variables ending in `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`
+  or `KEY`, so those values no longer reach events, findings, incidents or reports.
+
 ## [1.0.0rc1] - 2026-12-23
 
 First release candidate of the offline defensive security toolkit: synthetic event
