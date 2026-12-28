@@ -123,6 +123,11 @@ LEAK_CASES = [
     ),
     ("basic_short", "Authorization: Basic YTpi", "YTpi"),
     (
+        "basic_header_invalid_base64",
+        "Authorization: Basic AbC123notb64xyz",
+        "AbC123notb64xyz",
+    ),
+    (
         "basic_bare",
         "curl -H 'Basic dXNlcjpwYXNz' https://intranet.example",
         "dXNlcjpwYXNz",
@@ -131,6 +136,16 @@ LEAK_CASES = [
         "aws_secret_word",
         "secret wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
         "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    ),
+    (
+        "aws_secret_word_long",
+        "secret wJalrXUtnFEMI/K7MDENG/bPxRfiCYFAKEKEY0001 used",
+        "wJalrXUtnFEMI/K7MDENG/bPxRfiCYFAKEKEY0001",
+    ),
+    (
+        "aws_secret_key_word_long",
+        "secret key wJalrXUtnFEMI/K7MDENG/bPxRfiCYFAKEKEY0001 used",
+        "wJalrXUtnFEMI/K7MDENG/bPxRfiCYFAKEKEY0001",
     ),
     (
         "private_key_id",
@@ -207,6 +222,9 @@ OVER_REDACTION_CASES = [
     "GET /login?session=expired&sig=",
     "compass=north",
     "bypass=true",
+    "Basic authentication is required",
+    "secret documents are stored safely",
+    "secret key rotation policy",
 ]
 
 

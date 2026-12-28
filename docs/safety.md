@@ -31,12 +31,13 @@ Redaction is applied during normalization, before artifacts are written.
 - Detected classes: private keys (including truncated PEM blocks and PGP private key
   blocks), AWS keys and session tokens, GitHub/Slack tokens, Stripe/OpenAI/Google vendor
   keys, Slack webhook URLs, JWTs, bearer tokens and HTTP Basic credentials (including
-  short and bare `Basic …` values); password, passphrase, API-key and secret assignments
-  (text, JSON and YAML), including bare `DB_PASSWORD=…`, `GITHUB_TOKEN=…`,
-  `docker run -e NAME=…`, camelCase/snake_case keys, quoted values, values containing
-  spaces, YAML block scalars (`password: |` / `password: >`), URL-encoded and
-  form-encoded values (`password%3D…`, `pass=…`), and a 40-character AWS secret after the
-  word `secret` without `=`; `set`/`setx`/`export`/`$env:` variables ending in
+  short, non-base64 header and bare `Basic …` values); password, passphrase, API-key and
+  secret assignments (text, JSON and YAML), including bare `DB_PASSWORD=…`,
+  `GITHUB_TOKEN=…`, `docker run -e NAME=…`, camelCase/snake_case keys, quoted values,
+  values containing spaces, YAML block scalars (`password: |` / `password: >`),
+  URL-encoded and form-encoded values (`password%3D…`, `pass=…`), and AWS-style base64
+  secrets of 40 or more characters after `secret` or `secret key` without `=`;
+  `set`/`setx`/`export`/`$env:` variables ending in
   `PASSWORD`, `PASSWD`, `PASS`, `SECRET`, `TOKEN`, `API_KEY`, `PRIVATE_KEY`,
   `PRIVATE_KEY_ID`, `ACCESS_KEY` or `CREDENTIAL`; Windows `net user` and `net use`
   passwords, `psexec -p`, `ConvertTo-SecureString … -AsPlainText`, `openssl -passout`,
