@@ -952,6 +952,7 @@ class Redactor:
             "net",
             "kubectl",
             "wget",
+            "rediscli",
         }
     )
     # First letters of every command word, a cheap test before _scan_command.
@@ -1687,6 +1688,39 @@ class Redactor:
                 return found, after, value_end
         return None
 
+    def _command_option_span(self, line: str, flag: str, start: int = 0):
+        """Return the next command option value span, skipping embedded flag text."""
+        search = start
+        while True:
+            found = line.find(flag, search)
+            if found < 0:
+                return None
+            search = found + len(flag)
+            if found and not line[found - 1].isspace():
+                continue
+            cursor = found + len(flag)
+            if flag == "-pass" and line[cursor:].lower().startswith(("in", "out")):
+                continue
+            if cursor < len(line) and line[cursor] == "=":
+                cursor += 1
+            elif cursor < len(line) and line[cursor] not in " \t\"'":
+                # A short option may attach its value directly (for example, -aSECRET).
+                pass
+            else:
+                while cursor < len(line) and line[cursor] in " \t":
+                    cursor += 1
+            if cursor >= len(line):
+                continue
+            if line[cursor] in "\"'":
+                quote = line[cursor]
+                close = _closing_quote(line, cursor + 1, quote)
+                if close >= 0:
+                    return found, cursor + 1, close
+                continue
+            end = self._read_value(line, cursor)
+            if end > cursor:
+                return found, cursor, end
+
     def _line_tokens(self, line: str) -> List[Tuple[int, int]]:
         tokens: List[Tuple[int, int]] = []
         cursor = 0
@@ -1811,15 +1845,33 @@ class Redactor:
                             spans.append((start, end, "htpasswd_password", value))
                     break
         elif word == "openssl":
-            span = self._flag_value_span(line, "-passout")
+            for flag in ("-passout", "-passin", "-pass", "-K", "-k"):
+                search = 0
+                while True:
+                    span = self._command_option_span(line, flag, search)
+                    if span is None:
+                        break
+                    found, start, end = span
+                    search = end
+                    value = line[start:end]
+                    if value.lower() == "pass:" and end < len(line) and line[end] in "\"'":
+                        quote = line[end]
+                        close = _closing_quote(line, end + 1, quote)
+                        if close >= 0:
+                            start, end = end + 1, close
+                            value = line[start:end]
+                    if value.lower().startswith("pass:"):
+                        start += 5
+                        value = value[5:]
+                    if _is_meaningful_secret(value):
+                        spans.append((start, end, "openssl_passout", value))
+        elif word == "rediscli":
+            span = self._command_option_span(line, "-a")
             if span is not None:
                 _, start, end = span
                 value = line[start:end]
-                if value.lower().startswith("pass:"):
-                    start += 5
-                    value = value[5:]
                 if _is_meaningful_secret(value):
-                    spans.append((start, end, "openssl_passout", value))
+                    spans.append((start, end, "long_password_flag", value))
         elif word == "converttosecurestring":
             cursor = lower.find("convertto-securestring") + 22
             while cursor < len(line) and line[cursor] in " \t":
