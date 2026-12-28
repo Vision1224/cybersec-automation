@@ -8,6 +8,20 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Redaction is linear again on alternating punctuation runs (`a-`, `a.`, `a_`, `a/`, `a=`,
+  `a:` repeated to 100,000 characters). The URL userinfo pattern now bounds the scheme
+  name and accepts scheme-less `//user:password@host` and passwords containing spaces.
+- Redaction now covers bare `Bearer …` values without an `Authorization` header, GitLab
+  `glpat-` tokens, PuTTY key files with `Private-Lines:`, JSON documents with escaped
+  quotes, JSON arrays and numbers under secret keys, `pin` / `passcode` / `auth` keys,
+  nested YAML blocks, plain YAML multi-line values and list items, `SECRETS` / `AUTH`
+  environment names, environment values containing `,`, `;`, `&` or `}`, `--http-password`
+  and similar prefixed long flags, query keys `auth`, `ticket` and `SAMLResponse`, URL
+  fragments such as `#access_token=`, percent-encoded key names such as `pass%77ord`, and
+  Python lists, tuples, numbers and bytes under secret keys.
+- `db:\n  password: …` and `wget --http-password=…` no longer regress.
+- Status values and prose such as `credential: none`, `credential: expired`,
+  `credential: false`, `auth: none` and `Secret: the meeting moved` stay readable.
 - Redaction now covers every `Authorization` / `Proxy-Authorization` scheme (Digest,
   Negotiate, NTLM, ApiKey, AWS4-HMAC-SHA256 and others), case-insensitive or unusual
   private-key headers, YAML multi-line values, list items and anchors, JSON values under

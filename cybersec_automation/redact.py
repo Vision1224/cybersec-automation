@@ -20,6 +20,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from urllib.parse import unquote
 
 from cybersec_automation.models import SecurityEvent
 
@@ -63,10 +64,12 @@ DEFAULT_SKIP_FIELDS = (
 
 DEFAULT_PATTERNS = (
     "private_key",
+    "putty_private_key",
     "aws_secret_key",
     "aws_secret_word",
     "aws_access_key",
     "github_token",
+    "gitlab_token",
     "slack_token",
     "jwt",
     "vendor_token",
@@ -77,6 +80,7 @@ DEFAULT_PATTERNS = (
     "yaml_secret_block",
     "k8s_secret",
     "long_password_flag",
+    "bare_env_secret_assignment",
     "password_assignment",
     "login_password",
     "passphrase_assignment",
@@ -155,13 +159,22 @@ SENSITIVE_KEYS = frozenset(
         "credentials",
         "session_token",
         "refresh_token",
+        "pin",
+        "pins",
+        "passcode",
+        "passcodes",
+        "passwords",
+        "secrets",
+        "auth",
+        "ticket",
+        "samlresponse",
     }
 )
 
 # Key names are matched as one bounded token and classified in code. The
 # lookbehind keeps a long unbroken run from being retried at every offset.
-_KEY_TOKEN = r"[A-Za-z0-9_.][A-Za-z0-9_.-]{0,63}"
-_KEY_TOKEN_PATTERN = r"(?<![A-Za-z0-9_.-])" + _KEY_TOKEN
+_KEY_TOKEN = r"[A-Za-z0-9_.%][A-Za-z0-9_.%-]{0,63}"
+_KEY_TOKEN_PATTERN = r"(?<![A-Za-z0-9_.%-])" + _KEY_TOKEN
 _UNQUOTED_SECRET = r"[^\s,;&}]+"
 _KEY_SECRET_TOKENS = frozenset(
     {
@@ -175,6 +188,12 @@ _KEY_SECRET_TOKENS = frozenset(
         "credential",
         "credentials",
         "authorization",
+        "secrets",
+        "passwords",
+        "passcodes",
+        "pins",
+        "pin",
+        "passcode",
     }
 )
 _KEY_PAIR_PREFIXES = frozenset(
@@ -233,6 +252,7 @@ _SECRET_KEY_COMPACT_SUFFIXES = (
     "pwd",
     "passphrase",
     "secret",
+    "secrets",
     "token",
     "apikey",
     "secretkey",
@@ -241,6 +261,10 @@ _SECRET_KEY_COMPACT_SUFFIXES = (
     "accesskey",
     "credential",
     "credentials",
+    "passwords",
+    "passcodes",
+    "pins",
+    "passcode",
 )
 _SECRET_KEY_COMPACT_PREFIXES = (
     "apikey",
@@ -346,7 +370,7 @@ _PROSE_FIRST_WORDS = frozenset(
 
 
 def _is_secret_key(key: str) -> bool:
-    normalized = key.strip().strip("\"'").strip().lower()
+    normalized = unquote(key).strip().strip("\"'").strip().lower()
     if not normalized:
         return False
     if normalized in SENSITIVE_KEYS:
@@ -390,9 +414,25 @@ def _is_meaningful_secret(value: str) -> bool:
 
 def _is_meaningful_assignment_secret(value: str) -> bool:
     cleaned = value.strip().strip("\"'").strip()
+    if not cleaned:
+        return False
+    if cleaned.lower() == "value":
+        return True
     if cleaned.isdigit():
         return True
     return _is_meaningful_secret(value)
+
+
+def _is_meaningful_env_secret(value: str) -> bool:
+    cleaned = value.strip().strip("\"'").strip()
+    if not cleaned:
+        return False
+    lowered = cleaned.lower()
+    if lowered in _BENIGN_SECRET_VALUES:
+        return False
+    if re.fullmatch(r"[|>][-+]?[0-9]?", lowered):
+        return False
+    return True
 
 
 def _is_basic_credential(value: str) -> bool:
@@ -409,6 +449,11 @@ def _is_basic_credential(value: str) -> bool:
 def _secret_key_context(match: "re.Match[str]") -> bool:
     key = match.groupdict().get("key")
     return bool(key and _is_secret_key(key))
+
+
+def _env_secret_key_context(match: "re.Match[str]") -> bool:
+    key = match.groupdict().get("key", "").strip().strip("\"'")
+    return bool(key and ("_" in key or key.isupper()) and _is_secret_key(key))
 
 
 def _password_assignment_context(match: "re.Match[str]") -> bool:
@@ -559,6 +604,13 @@ _PATTERNS: Dict[str, Pattern] = {
             re.IGNORECASE | re.DOTALL,
         ),
     ),
+    "putty_private_key": Pattern(
+        "putty_private_key",
+        re.compile(
+            r"(?is)(?:PuTTY-User-Key-File-\d+:.*\Z"
+            r"|Private-Lines:\s*\d+\r?\n(?:[A-Za-z0-9+/=]+\r?\n?)+)"
+        ),
+    ),
     "aws_secret_key": Pattern(
         "aws_secret_key",
         re.compile(
@@ -582,6 +634,10 @@ _PATTERNS: Dict[str, Pattern] = {
         "github_token",
         re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"),
     ),
+    "gitlab_token": Pattern(
+        "gitlab_token",
+        re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b"),
+    ),
     "slack_token": Pattern(
         "slack_token",
         re.compile(
@@ -604,7 +660,7 @@ _PATTERNS: Dict[str, Pattern] = {
     ),
     "bearer_token": Pattern(
         "bearer_token",
-        re.compile(r"(?i)\bBearer\s+(?P<secret>[A-Za-z0-9._~+/=-]{16,})"),
+        re.compile(r"(?i)\bBearer\s+(?P<secret>[A-Za-z0-9._~+/=-]{5,})"),
         preserve_prefix=True,
     ),
     "basic_auth": Pattern(
@@ -624,8 +680,8 @@ _PATTERNS: Dict[str, Pattern] = {
     "long_password_flag": Pattern(
         "long_password_flag",
         re.compile(
-            r"(?i)(?<!\w)--(?:password|passwd|pwd|secret|token|api-key|apikey"
-            r"|access-key|secret-key)(?:=|\s+)"
+            r"(?i)(?<!\w)--(?:[a-z0-9]{1,16}-){0,4}(?:password|passwd|pwd|secret|token|api-key"
+            r"|apikey|access-key|secret-key)(?:=|\s+)"
             r"(?P<secret>\"[^\"]*\"|'[^']*'|" + _UNQUOTED_SECRET + r")"
         ),
         preserve_prefix=True,
@@ -634,14 +690,24 @@ _PATTERNS: Dict[str, Pattern] = {
     "password_assignment": Pattern(
         "password_assignment",
         re.compile(
-            r"(?i)(?P<key>[\"']?" + _KEY_TOKEN_PATTERN + r"[\"']?)\s*"
-            r"(?:[=:]|%3[Dd])\s*"
-            r"(?P<anchor>&[A-Za-z0-9_.-]{1,64}\s+)?"
+            r"(?i)(?P<key>[\"']?" + _KEY_TOKEN_PATTERN + r"[\"']?)[ \t]*"
+            r"(?:[=:]|%3[Dd])[ \t]*"
+            r"(?P<anchor>&[A-Za-z0-9_.-]{1,64}[ \t]+)?"
             r"(?P<secret>\"[^\"]*\"|'[^']*'|\*+(?=\s|$)|[^\n,;&}]+)"
         ),
         preserve_prefix=True,
         validator=_is_meaningful_assignment_secret,
         context=_password_assignment_context,
+    ),
+    "bare_env_secret_assignment": Pattern(
+        "bare_env_secret_assignment",
+        re.compile(
+            r"(?i)(?<![A-Za-z0-9_.%-])(?P<key>[A-Za-z_][A-Za-z0-9_]{1,63})"
+            r"[ \t]*=[ \t]*(?P<secret>\"[^\"]*\"|'[^']*'|[^\n]+)"
+        ),
+        preserve_prefix=True,
+        validator=_is_meaningful_env_secret,
+        context=_env_secret_key_context,
     ),
     "yaml_block_secret": Pattern(
         "yaml_block_secret",
@@ -679,10 +745,10 @@ _PATTERNS: Dict[str, Pattern] = {
         re.compile(
             r"(?i)(?:\b(?:set|setx|export)\s+|\$env:)"
             r"(?P<key>" + _KEY_TOKEN_PATTERN + r")\s*(?:=|\s)\s*"
-            r"(?P<secret>\"[^\"]*\"|'[^']*'|[^\n,;&}]+)"
+            r"(?P<secret>\"[^\"]*\"|'[^']*'|[^\n]+)"
         ),
         preserve_prefix=True,
-        validator=_is_meaningful_assignment_secret,
+        validator=_is_meaningful_env_secret,
         context=_secret_key_context,
     ),
     "cookie_header": Pattern("cookie_header", re.compile(r"(?!)")),
@@ -787,8 +853,9 @@ _PATTERNS: Dict[str, Pattern] = {
     "url_secret_param": Pattern(
         "url_secret_param",
         re.compile(
-            r"(?i)(?P<prefix>[?&](?:[A-Za-z0-9_.-]+-)?"
-            r"(?P<key>token|key|signature|sig|code|session|sid)=)"
+            r"(?i)(?P<prefix>[?&#](?:[A-Za-z0-9_.-]+-)?"
+            r"(?P<key>token|key|signature|sig|code|session|sid|auth|ticket"
+            r"|samlresponse|access_token|refresh_token)=)"
             r"(?P<secret>[^,;&#}\s\"']+)"
         ),
         preserve_prefix=True,
@@ -806,8 +873,8 @@ _PATTERNS: Dict[str, Pattern] = {
     "db_url": Pattern(
         "db_url",
         re.compile(
-            r"(?i)\b(?P<prefix>[a-z][a-z0-9+.-]*://[^:/\s@]*:)"
-            r"(?P<secret>[^ \r\n]+)@"
+            r"(?i)(?P<prefix>(?:[a-z][a-z0-9+.-]{0,31}://[^:/\s@]*:|//[^:/\s@]*:))"
+            r"(?P<secret>[^@\r\n]+?)@"
         ),
         preserve_prefix=True,
     ),
@@ -1055,7 +1122,14 @@ class Redactor:
 
         def _sub(match: "re.Match[str]") -> str:
             if not _is_secret_key(match.group("key")):
-                return match.group(0)
+                nested_text, nested_counts = self._redact_yaml_secret_blocks(
+                    match.group("block")
+                )
+                if not nested_counts:
+                    return match.group(0)
+                counts.update(nested_counts)
+                prefix = match.group(0)[: match.start("block") - match.start(0)]
+                return prefix + nested_text
             block = "".join(_line(line) for line in match.group("block").splitlines(True))
             prefix = match.group(0)[: match.start("block") - match.start(0)]
             return prefix + block
@@ -1127,11 +1201,41 @@ class Redactor:
         return result, dict(counts)
 
     def redact_text(self, text: str) -> Tuple[str, Dict[str, int]]:
+        parsed = self._parse_json_document(text)
+        if parsed is not None:
+            counts: Counter = Counter()
+            redacted = self.redact_value(parsed, counts)
+            if redacted == parsed:
+                return text, {}
+            return (
+                json.dumps(redacted, ensure_ascii=False, separators=(",", ":")),
+                dict(counts),
+            )
         return self._apply(text, self.patterns)
 
     def redact_text_identity(self, text: str) -> Tuple[str, Dict[str, int]]:
         """Redact identity fields, pseudonymizing PII to keep entities distinct."""
+        parsed = self._parse_json_document(text)
+        if parsed is not None:
+            counts: Counter = Counter()
+            redacted = self.redact_value(parsed, counts, stable_identity=True)
+            if redacted == parsed:
+                return text, {}
+            return (
+                json.dumps(redacted, ensure_ascii=False, separators=(",", ":")),
+                dict(counts),
+            )
         return self._apply(text, self.patterns, stable_identity=True)
+
+    @staticmethod
+    def _parse_json_document(text: str) -> Any:
+        stripped = text.strip()
+        if len(stripped) < 2 or stripped[0] not in "[{" or stripped[-1] not in "]}":
+            return None
+        try:
+            return json.loads(stripped)
+        except (TypeError, ValueError):
+            return None
 
     def _redact_secret_value(self, value: Any, counts: Counter) -> Any:
         if isinstance(value, str):
@@ -1150,6 +1254,10 @@ class Redactor:
         if isinstance(value, (int, float)):
             counts["secret_field"] += 1
             return self._placeholder("secret_field", str(value))
+        if isinstance(value, (bytes, bytearray)):
+            counts["secret_field"] += 1
+            decoded = bytes(value).decode("utf-8", "replace")
+            return self._placeholder("secret_field", decoded)
         if isinstance(value, dict):
             return {
                 key: self._redact_secret_value(item, counts)
@@ -1200,7 +1308,10 @@ class Redactor:
                         }
                         continue
                     if _is_secret_key(key):
-                        redacted[key] = self._redact_secret_value(item, counts)
+                        if lower == "auth" and isinstance(item, (bool, int, float)):
+                            redacted[key] = item
+                        else:
+                            redacted[key] = self._redact_secret_value(item, counts)
                         continue
                 redacted[key] = self.redact_value(
                     item, counts, stable_identity=stable_identity
