@@ -27,6 +27,9 @@ All notable changes to this project are documented here. The format follows
   vendor-prefixed query parameters, `kubectl create secret --from-literal=KEY=VALUE`,
   `data:` / `stringData:` entries of YAML `kind: Secret`,
   `echo … | docker login --password-stdin`, and `htpasswd -b FILE USER …`.
+- `Authorization: Basic …` headers now redact the value regardless of whether it is valid
+  base64, while bare `Basic …` in ordinary prose stays readable. AWS-style base64 tokens
+  of 40 or more characters after `secret` or `secret key` are redacted without an `=`.
 - Booleans, small integers, port numbers and status words after password or query keys are
   no longer redacted, so ordinary text such as `secret: false`, `?code=200`, `-p 22` and
   `password: success` stays readable. `passphrase: none configured`,

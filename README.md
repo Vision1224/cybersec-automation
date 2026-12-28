@@ -251,8 +251,9 @@ Detected forms include:
 
 - private keys (including truncated PEM blocks and PGP private key blocks), AWS keys and
   session tokens, GitHub/Slack tokens, Stripe/OpenAI/Google vendor keys, Slack webhook
-  URLs, JWTs, bearer tokens and HTTP Basic credentials, including short values and bare
-  `Basic …` values such as `curl -H 'Basic …'`;
+  URLs, JWTs, bearer tokens and HTTP Basic credentials, including short values,
+  non-base64 `Authorization: Basic` values and bare `Basic …` values such as
+  `curl -H 'Basic …'`;
 - password, passphrase, API-key and secret assignments, including bare environment-style
   names such as `DB_PASSWORD=…`, `GITHUB_TOKEN=…`, `docker run -e NAME=…`, JSON/YAML keys
   whose names end in `PASSWORD`, `PASSWD`, `PASS`, `SECRET`, `TOKEN`, `API_KEY`,
@@ -261,7 +262,8 @@ Detected forms include:
   (`password: |` / `password: >`), URL-encoded and form-encoded values
   (`password%3D…`, `pass=…`), and Windows `net user <name> <password> /add` and
   `net use <share> <password> /user:<name>` commands;
-- a 40-character AWS secret after the word `secret` even without an `=` sign;
+- a 40-or-more-character AWS-style base64 secret after `secret` or `secret key`, even
+  without an `=` sign;
 - short `Authorization: Bearer …` / `Authorization: Token …` values and `X-Api-Key`-style
   headers;
 - `Cookie` and `Set-Cookie` header values, including JSON `Cookie`/`Set-Cookie` keys.

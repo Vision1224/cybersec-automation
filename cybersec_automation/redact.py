@@ -393,9 +393,9 @@ _PATTERNS: Dict[str, Pattern] = {
     "aws_secret_word": Pattern(
         "aws_secret_word",
         re.compile(
-            r"(?i)\bsecret\b\s+"
-            r"(?P<secret>\"[A-Za-z0-9/+=]{40}\"|'[A-Za-z0-9/+=]{40}'"
-            r"|[A-Za-z0-9/+=]{40})(?![A-Za-z0-9/+=])"
+            r"(?i)\bsecret(?:\s+key)?\b\s+"
+            r"(?P<secret>\"[A-Za-z0-9/+=]{40,}\"|'[A-Za-z0-9/+=]{40,}'"
+            r"|[A-Za-z0-9/+=]{40,})(?![A-Za-z0-9/+=])"
         ),
         preserve_prefix=True,
     ),
@@ -440,7 +440,7 @@ _PATTERNS: Dict[str, Pattern] = {
     "authorization_header": Pattern(
         "authorization_header",
         re.compile(
-            r"(?i)\b(?:Proxy-)?Authorization\s*:\s*(?:Bearer|Token)\s+"
+            r"(?i)\b(?:Proxy-)?Authorization\s*:\s*(?:Bearer|Token|Basic)\s+"
             r"(?P<secret>\S+)"
         ),
         preserve_prefix=True,
