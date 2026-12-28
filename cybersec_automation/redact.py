@@ -581,6 +581,14 @@ _XML_ATTR = re.compile(
     r"""(?P<name>[A-Za-z_][\w:.-]{0,63})\s*=\s*(?:"(?P<dq>[^"]{0,4096})"|'(?P<sq>[^']{0,4096})')"""
 )
 _XML_ESCAPED_OPEN = re.compile(r"&lt;(?P<name>[a-z_][\w:.-]{0,63})&gt;")
+# An escaped tag, &lt;add key=&quot;password&quot; value=&quot;x&quot;/&gt;, ending at
+# the first &gt; and never running past the next &lt; (so it stays linear).
+_XML_ESCAPED_TAG = re.compile(r"&lt;(?:[^&<>]|&(?!lt;|gt;)){1,4096}?&gt;")
+_XML_ESCAPED_ATTR = re.compile(
+    r"(?P<name>[A-Za-z_][\w:.-]{0,63})\s*=\s*(?P<q>&quot;|&#34;|&apos;|&#39;)"
+    r"(?P<v>(?:(?!&quot;|&#34;|&apos;|&#39;).){0,4096})(?P=q)",
+    re.IGNORECASE,
+)
 _XML_TAG = re.compile(r"<[^<>]{0,4096}>")
 _CONTAINER_VALUE = re.compile(r"[^,)\]}\r\n]*")
 # Connection strings: "Server=s;Password=x;Database=d", in an attribute or alone.
@@ -1053,11 +1061,31 @@ class Redactor:
             + text[value_stop:end],
         )
 
+    def _scan_xml_escaped_attrs(self, text: str, lower: str, index: int):
+        """&lt;add key=&quot;password&quot; value=&quot;x&quot;/&gt;: the escaped form
+        of a name/value attribute pair."""
+        tag = _XML_ESCAPED_TAG.match(text, index)
+        if tag is None or "=" not in text[index : tag.end()]:
+            return None
+        raw = text[index : tag.end()]
+        names = {}
+        for attr in _XML_ESCAPED_ATTR.finditer(raw):
+            names[attr.group("name").lower()] = attr
+        label = names.get("key") or names.get("name")
+        value_attr = names.get("value")
+        if label is None or value_attr is None or not _is_secret_key(label.group("v")):
+            return None
+        secret = value_attr.group("v")
+        if not secret or is_placeholder(secret) or not _is_meaningful_assignment_secret(secret):
+            return None
+        start, stop = value_attr.span("v")
+        return tag.end(), raw[:start] + self._emit("password_assignment", secret) + raw[stop:]
+
     def _scan_xml_escaped(self, text: str, lower: str, index: int):
         """&lt;password&gt;value&lt;/password&gt; as XML appears inside HTML or logs."""
         match = _XML_ESCAPED_OPEN.match(lower, index)
         if match is None:
-            return None
+            return self._scan_xml_escaped_attrs(text, lower, index)
         name = text[match.start("name") : match.end("name")]
         if not _is_secret_key(name.split(":")[-1]):
             return None
