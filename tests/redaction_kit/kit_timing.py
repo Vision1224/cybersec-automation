@@ -4,7 +4,8 @@ Child mode (one shape, run in its own process):
     python3 -I kit_timing.py <repo-path> <shape-label>
 prints one JSON line: {"t": [t64k, t256k, t1m], "ref": r, "secret_ok": [...]}.
 
-Rules (judge()), each checked per shape:
+Rules (judge()), each checked per shape (check_shape() times a shape once more when
+it fails on timing alone, and judges the second run):
   - the child exits 0 and prints its JSON line (no crash, no hang past the cap)
   - timing uses the plain repeated shape and the same shape ending in keywords
     (the slower of the two counts); then a copy with three fake secrets
@@ -29,7 +30,7 @@ SIZES = (64 * 1024, 256 * 1024, 1024 * 1024)
 REPS = (3, 3, 2)
 MAX_STEP_GROWTH = 5.0      # 4x is linear; n^1.16 reaches 5x per 4x step
 MAX_EXPONENT = 1.2         # fitted on the differences between sizes
-CEILING_FACTOR = 100.0     # times the reference loop, at every size
+CEILING_FACTOR = 60.0      # times the reference scan, at every size
 MIN_CEILING_S = 0.05        # below this, process and timer noise dominate
 MIN_TIME_FOR_GROWTH = 0.02  # seconds; below this, timer noise dominates
 MIN_DIFF_FOR_FIT = 0.03     # seconds
@@ -77,12 +78,22 @@ def timing_lines(unit, n):
 
 
 def reference(s):
-    """A linear pure-Python pass over the line, the yardstick for the ceiling."""
-    count = 0
-    for ch in s:
-        if ch == "=" or ch == ":":
-            count += 1
-    return count
+    """A linear pure-Python scanner pass over the line: index each character, test
+    it with str methods and set membership, and build the output. It does the same
+    kind of work a hand-written redaction scanner does, so the ratio between them
+    stays close across Python versions (a bare counting loop did not: 3.11 ran it
+    twice as fast relative to real scanners as 3.13 did)."""
+    out = []
+    append = out.append
+    for i in range(len(s)):
+        ch = s[i]
+        if ch.isalnum() or ch in "_-.":
+            append(ch)
+        elif ch in " \t":
+            append(" ")
+        else:
+            append(ch)
+    return "".join(out)
 
 
 def _load_redactor(repo):
@@ -163,6 +174,25 @@ def judge(label, result):
                          f"({CEILING_FACTOR:g}x a {base * 1000:.1f} ms reference loop)")
             break
     return fails
+
+
+def check_shape(repo, label, python=sys.executable):
+    """Run and judge one shape; return (result, fails, returncode, stderr_tail).
+
+    A shape that fails only on timing (growth, exponent or ceiling) is timed once
+    more and judged on the second run, so one noisy sample on a shared CI runner does
+    not fail the gate. A real superlinear or slow scanner fails both runs. A planted
+    secret that survives, a crash or a hang is never retried."""
+    result, rc, err = run_shape(repo, label, python)
+    fails = judge(label, result)
+    timing_only = (result is not None and not result.get("stopped")
+                   and fails and not any("planted secret" in f for f in fails))
+    if timing_only:
+        result, rc, err = run_shape(repo, label, python)
+        fails = judge(label, result)
+        if result is not None:
+            result["retried"] = True
+    return result, fails, rc, err
 
 
 def run_shape(repo, label, python=sys.executable):
