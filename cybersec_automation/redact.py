@@ -2307,9 +2307,10 @@ class Redactor:
                 return index, end, self._emit("phone", candidate)
         if char.isdigit() and "credit_card" in active:
             end = _bounded_run(text, index, _CARD_RUN, _CARD_MAX)
-            candidate = text[index:end].strip() if end > 0 else ""
+            candidate = text[index:end].rstrip(" -") if end > 0 else ""
             if len(candidate) >= 12 and _luhn(candidate):
-                return index, end, self._emit("credit_card", candidate)
+                # The run may end in the space or dash that follows the number; keep it.
+                return index, index + len(candidate), self._emit("credit_card", candidate)
         if char.isdigit() and "ipv4" in active:
             end = _bounded_run(text, index, _IPV4_RUN, _IPV4_MAX)
             candidate = text[index:end] if end > 0 else ""
