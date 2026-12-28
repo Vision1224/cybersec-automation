@@ -204,7 +204,10 @@ class Remote:
         self._start()
 
     def _start(self):
-        self.errfile = tempfile.TemporaryFile()
+        # stderr goes to a file in a private folder; os-level calls keep it open
+        # for the worker's life without a context manager.
+        self.errdir = tempfile.mkdtemp(prefix="kit-redact-err-")
+        self.errfile = os.open(os.path.join(self.errdir, "stderr"), os.O_RDWR | os.O_CREAT, 0o600)
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8",
                "PYTHONIOENCODING": "utf-8", "HOME": self.cwd, "TMPDIR": self.cwd}
         kwargs = {}
@@ -246,8 +249,8 @@ class Remote:
 
     def _stderr(self):
         try:
-            self.errfile.seek(0)
-            return self.errfile.read()[-300:].decode("utf-8", "replace")
+            size = os.fstat(self.errfile).st_size
+            return os.pread(self.errfile, 300, max(0, size - 300)).decode("utf-8", "replace")
         except (OSError, ValueError):
             return ""
 
@@ -278,8 +281,9 @@ class Remote:
             self.proc.wait()
             self.proc = None
         if self.errfile is not None:
-            self.errfile.close()
+            os.close(self.errfile)
             self.errfile = None
+            shutil.rmtree(self.errdir, ignore_errors=True)
         left = _processes_in(self.cwd)
         for pid in left:
             try:
@@ -396,8 +400,8 @@ def machine_drift(before, after):
     """Failure text when the reference scan got slower over the whole run (work left
     running in the background); before and after are best-of-5 times of one line."""
     if before > 0 and after > REFERENCE_DRIFT * before:
-        return [f"the reference scan was {after / before:.1f}x slower after the last worker "
-                "stopped than before the first one started (work left running)"]
+        return [(f"the reference scan was {after / before:.1f}x slower after the last worker "
+                 "stopped than before the first one started (work left running)")]
     return []
 
 
