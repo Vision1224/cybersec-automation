@@ -1,7 +1,7 @@
 """Collect every reviewer case into two JSON tables. Fake values only.
 
 Run: python3 -I build_tables.py
-(reads ../*review*/ folders, writes must_hide.json, must_keep.json)
+(reads ../*review*/ folders, writes must_hide.json and must_keep.json)
 """
 
 import ast
@@ -11,8 +11,7 @@ import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-hide = {}
-keep = {}
+hide, keep = {}, {}
 
 
 def lists(path):
@@ -29,29 +28,23 @@ def lists(path):
 for path in sorted(glob.glob(os.path.join(ROOT, "*review*", "*.py"))):
     src = os.path.relpath(path, ROOT)
     for name, items in lists(path):
-        for item in items:
+        for it in items:
             if (
-                isinstance(item, tuple)
-                and len(item) == 3
-                and isinstance(item[1], str)
-                and isinstance(item[2], str)
+                isinstance(it, tuple)
+                and len(it) == 3
+                and isinstance(it[1], str)
+                and isinstance(it[2], str)
             ):
                 hide.setdefault(
-                    item[1],
-                    {
-                        "label": item[0],
-                        "text": item[1],
-                        "secret": item[2],
-                        "source": src,
-                    },
+                    it[1],
+                    {"label": it[0], "text": it[1], "secret": it[2], "source": src},
                 )
             elif (
-                isinstance(item, str)
+                isinstance(it, str)
                 and name == "texts"
                 and "over" in os.path.basename(path)
             ):
-                keep.setdefault(item, {"text": item, "source": src})
-
+                keep.setdefault(it, {"text": it, "source": src})
 extra_keep = [
     "pass=120",
     "sid=1 event",
@@ -70,7 +63,18 @@ extra_keep = [
 ]
 for text in extra_keep:
     keep.setdefault(text, {"text": text, "source": "coordinator 02:53Z list"})
-
+# v2 (Dec 28): escaped on both repos in a held-out probe
+extra_hide = [("xml element password", "<password>XmlFake31</password>", "XmlFake31")]
+for label, text, secret in extra_hide:
+    hide.setdefault(
+        text,
+        {
+            "label": label,
+            "text": text,
+            "secret": secret,
+            "source": "held-out probe Dec 28",
+        },
+    )
 with open(os.path.join(HERE, "must_hide.json"), "w", encoding="utf-8") as handle:
     json.dump(list(hide.values()), handle, indent=1, ensure_ascii=False)
 with open(os.path.join(HERE, "must_keep.json"), "w", encoding="utf-8") as handle:

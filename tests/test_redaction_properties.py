@@ -1,7 +1,7 @@
 """Property-based redaction tests using Hypothesis.
 
-The generated values are fake secrets only. Settings are small and derandomized so the
-suite stays fast and deterministic in CI.
+The generated values are fake secrets only. The default Hypothesis profile stays small
+and derandomized; ``HYPOTHESIS_PROFILE=ci`` raises the budget without changing the tests.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Tuple
 
 from cybersec_automation.redact import Redactor
-from hypothesis import HealthCheck, given, settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from conftest import REPO_ROOT
@@ -60,13 +60,7 @@ QUERY_KEYS = ["token", "key", "sig", "signature", "code", "session", "sid", "X-A
 
 SECRET_TEXT = st.from_regex(r"FAKE[A-Za-z]{4,8}[0-9]{2,6}", fullmatch=True)
 
-SETTINGS = settings(
-    max_examples=30,
-    deadline=1000,
-    derandomize=True,
-    database=None,
-    suppress_health_check=[HealthCheck.too_slow],
-)
+SETTINGS = settings()
 
 
 @st.composite
@@ -190,13 +184,7 @@ def test_property_plain_text_without_secret_content_is_unchanged(text):
         max_size=100000,
     )
 )
-@settings(
-    max_examples=5,
-    deadline=2000,
-    derandomize=True,
-    database=None,
-    suppress_health_check=[HealthCheck.too_slow],
-)
+@SETTINGS
 def test_property_long_random_strings_stay_linear(text):
     started = time.perf_counter()
     Redactor().redact_text(text)
@@ -282,13 +270,7 @@ def _run_artifacts(payload: str) -> str:
 
 
 @given(secret_payloads())
-@settings(
-    max_examples=6,
-    deadline=5000,
-    derandomize=True,
-    database=None,
-    suppress_health_check=[HealthCheck.too_slow],
-)
+@SETTINGS
 def test_property_generated_secret_never_reaches_artifacts(payload_and_secret):
     payload, secret = payload_and_secret
     artifacts = _run_artifacts(payload)

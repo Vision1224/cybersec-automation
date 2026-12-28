@@ -35,6 +35,10 @@ SHAPES = {
     "a;": "a;", "a space": "a ", "backslash-quote": '\\"', "quote": '"',
     "base64": "QUJDRGVmZ2g0NTY3", "alnum": "a1", "letters": "a", "digits": "1",
     "password=": "password=",
+    # v2 (Dec 28): shapes that escaped v1 on support 698e63f (slow or crash)
+    "key: ": "key: ", "json-open": '{"a":', "eq-quote": '="', "xml-open": "<password>",
+    "userinfo": "u:p@", "query-amp": "&x=", "bearer": "Bearer ", "cli-password": "--password ",
+    "pem-begin": "-----BEGIN ", "alnum-dash": "a1-", "pct-encoded": "token%3D", "pw-comma": "password=a,",
 }
 
 if "--time-one" in sys.argv:

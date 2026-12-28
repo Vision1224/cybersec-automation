@@ -1565,7 +1565,7 @@
     "redactions": {
       "email": 22,
       "secret_field": 6,
-      "password_assignment": 2
+      "long_password_flag": 2
     }
   },
   "detection": {
@@ -1610,7 +1610,7 @@
     "counts": {
       "email": 22,
       "secret_field": 6,
-      "password_assignment": 2
+      "long_password_flag": 2
     },
     "total": 30
   },

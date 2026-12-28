@@ -35,6 +35,9 @@ Redaction is applied during normalization, before artifacts are written.
   Azure storage `AccountKey=` / `SharedAccessSignature=` and SAS `sig=`,
   `passphrase: <value>`, and `set` / `export` / `$env:` variables whose names end in
   `PASSWORD`, `SECRET`, `TOKEN` or `KEY`.
+- Header-style names such as `X-Api-Key`, `X-Auth-Token` and `Api-Key` are treated the
+  same in colon, `key=value`, JSON and URL-query forms. XML elements such as
+  `<password>…</password>` are covered.
 - Detected classes: private keys (including truncated PEM blocks, PGP private key
   blocks and case-insensitive or unusual headers), AWS keys and session tokens,
   GitHub/Slack tokens, Stripe/OpenAI/Google vendor keys, Slack webhook URLs, JWTs,
@@ -86,9 +89,10 @@ Redaction is applied during normalization, before artifacts are written.
   `public_key`, `TURKEY` and `GET /search?key=page` keep their ordinary text readable.
   Numeric values under an actual secret key (for example `password=1234`) are still
   redacted.
-- Patterns are written to stay linear on long unbroken input, including alternating runs
-  such as `a-`, `a.`, `a_`, `a/`, `a=` and `a:` repeated to 1,000,000 (1 MiB) characters;
-  a single large event cannot stall normalization, dedupe or reporting.
+- Patterns are written to stay linear on long unbroken input for any repeated short unit,
+  including punctuation runs, words such as `password`, `Bearer ` and `-----BEGIN `, and
+  XML tags repeated to 1,000,000 (1 MiB) characters; a single large event cannot stall
+  normalization, dedupe or reporting.
 - Redaction is pattern based, not a compliance control. It covers the common forms listed
   above and can miss other credential formats. Known limits include homoglyph or fullwidth
   key names, zero-width characters inside key names, base64-encoded config text, and a key

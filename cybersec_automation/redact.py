@@ -770,7 +770,8 @@ class Redactor:
     @classmethod
     def _read_key(cls, text: str, index: int) -> int:
         end = index
-        while end < len(text) and cls._is_key_char(text[end]):
+        limit = min(len(text), index + 128)
+        while end < limit and cls._is_key_char(text[end]):
             if text[end] == "%" and text[end : end + 3].lower() == "%3d":
                 break
             end += 1
@@ -797,6 +798,41 @@ class Redactor:
         if stable and name in IDENTITY_PATTERNS:
             return quote + self._stable_placeholder(name, secret) + quote
         return quote + self._placeholder(name, secret) + quote
+
+    def _scan_xml(self, text: str, lower: str, index: int):
+        if text[index] != "<":
+            return None
+        tag_end = text.find(">", index + 1)
+        if tag_end < 0:
+            return None
+        tag = text[index + 1 : tag_end].strip()
+        if not tag:
+            return None
+        if tag[0] in "/!?":
+            return tag_end + 1, text[index : tag_end + 1]
+        tag_name = tag.split(None, 1)[0]
+        local_name = tag_name.split(":")[-1]
+        if not _is_secret_key(local_name):
+            return None
+        close_tag = "</" + tag_name + ">"
+        close = text.find("<", tag_end + 1)
+        if close < 0 or not lower.startswith(close_tag.lower(), close):
+            return tag_end + 1, text[index : tag_end + 1]
+        value = text[tag_end + 1 : close]
+        if (
+            not value
+            or is_placeholder(value.strip())
+            or _starts_with_placeholder(value.strip())
+            or not _is_meaningful_assignment_secret(value)
+        ):
+            return None
+        end = close + len(close_tag)
+        return (
+            end,
+            text[index : tag_end + 1]
+            + self._emit("password_assignment", value)
+            + text[close:end],
+        )
 
     def _scan_private_key(self, text: str, lower: str, index: int):
         if not lower.startswith("-----begin ", index):
@@ -961,7 +997,8 @@ class Redactor:
         if not self._at_word_start(text, index):
             return None
         name_end = index
-        while name_end < len(text) and (
+        limit = min(len(text), index + 64)
+        while name_end < limit and (
             text[name_end].isalnum() or text[name_end] in "-_"
         ):
             name_end += 1
@@ -1003,18 +1040,18 @@ class Redactor:
             if found:
                 self._last_counts = Counter({"cookie_header": found})
                 return line_end, text[index:cursor] + replacement
-            return None
+            return line_end, text[index:line_end]
         if name in {"x-api-key", "x-auth-token", "x-amz-security-token", "private-token"}:
             token = value.strip()
             if token and not is_placeholder(token):
                 return line_end, text[index:cursor] + self._emit(
                     "authorization_header", token
                 )
-            return None
+            return line_end, text[index:line_end]
         replacement, found = self._authorization_value(value)
         if found:
             return line_end, text[index:cursor] + replacement
-        return None
+        return line_end, text[index:line_end]
 
     def _query_key_is_secret(self, key: str) -> bool:
         normalized = unquote(key).strip().strip("\"'").lower()
@@ -1098,7 +1135,8 @@ class Redactor:
             authority_start = index + 2
         else:
             cursor = index
-            while cursor < len(text) and (
+            scheme_limit = min(len(text), index + 64)
+            while cursor < scheme_limit and (
                 text[cursor].isalnum() or text[cursor] in "+.-"
             ):
                 cursor += 1
@@ -1149,7 +1187,9 @@ class Redactor:
             url_end += 1
         tail, found = self._redact_query_text(text[host_end:url_end])
         if not found:
-            return None
+            if "=" in text[host_end:url_end]:
+                return None
+            return url_end, text[index:url_end]
         return url_end, text[index:host_end] + tail
 
     def _scan_query(self, text: str, index: int):
@@ -1161,9 +1201,7 @@ class Redactor:
                     end = close + 1
                     continue
             end += 1
-        replacement, found = self._redact_query_text(text[index:end])
-        if not found:
-            return None
+        replacement, _ = self._redact_query_text(text[index:end])
         return end, replacement
 
     def _scan_long_flag(self, text: str, lower: str, index: int):
@@ -1486,7 +1524,8 @@ class Redactor:
         if not self._at_word_start(text, index):
             return None
         end_word = index
-        while end_word < len(text) and (
+        limit = min(len(text), index + 64)
+        while end_word < limit and (
             text[end_word].isalnum() or text[end_word] in "_-"
         ):
             end_word += 1
@@ -1726,7 +1765,7 @@ class Redactor:
             return None
         key = text[index:key_end]
         normalized = unquote(key).strip().strip("\"'").lower()
-        if normalized in self._HEADER_NAMES:
+        if normalized in {"authorization", "proxy-authorization"}:
             return None
         if not _is_secret_key(key):
             return None
@@ -1857,11 +1896,12 @@ class Redactor:
                 text[index - 1].isalnum() or text[index - 1] in "._%+-"
             ):
                 cursor = index
-                while cursor < len(text) and (
+                limit = min(len(text), index + 128)
+                while cursor < limit and (
                     text[cursor].isalnum() or text[cursor] in "._%+-"
                 ):
                     cursor += 1
-                if cursor < len(text) and text[cursor] == "@":
+                if cursor < limit and cursor < len(text) and text[cursor] == "@":
                     end = cursor + 1
                     while end < len(text) and (
                         text[end].isalnum() or text[end] in ".-"
@@ -1874,6 +1914,18 @@ class Redactor:
                         return index, end, self._emit("email", candidate, stable=stable)
         if char.isdigit() and index > 0 and text[index - 1].isdigit():
             return None
+        if char.isdigit():
+            probe = index
+            digits = 0
+            limit = min(len(text), index + 32)
+            while probe < limit and (
+                text[probe].isdigit() or text[probe] in "-. ()+"
+            ):
+                if text[probe].isdigit():
+                    digits += 1
+                probe += 1
+            if digits < 4:
+                return None
         if char.isdigit() and "ssn" in active and index + 11 <= len(text):
             candidate = text[index : index + 11]
             if re.fullmatch(r"\d{3}-\d{2}-\d{4}", candidate):
@@ -1941,7 +1993,11 @@ class Redactor:
                 "secret",
                 "token",
                 "api_key",
+                "api-key",
                 "apikey",
+                "auth-token",
+                "x-api",
+                "x-auth",
                 "authorization",
                 "cookie",
                 "bearer",
@@ -2000,27 +2056,12 @@ class Redactor:
         if not has_keyword and not has_email and not has_number_pii:
             return text, {}
         active = frozenset(pattern.name for pattern in patterns)
-        counts: Counter = Counter()
-        output: List[str] = []
-        index = 0
-        length = len(text)
-        lower = text.lower()
-        while index < length:
-            if text[index] == "<":
-                placeholder = PLACEHOLDER_RE.match(text, index)
-                if placeholder:
-                    output.append(placeholder.group(0))
-                    index = placeholder.end()
-                    continue
-            found = None
-            pending: Counter = Counter()
-            if "private_key" in active:
-                found = self._scan_private_key(text, lower, index)
-            if found is None and "putty_private_key" in active:
-                found = self._scan_putty(text, lower, index)
-            if found is None and "aws_secret_word" in active:
-                found = self._scan_aws_secret_word(text, lower, index)
-            if found is None and active.intersection(
+        has_private = "private_key" in active
+        has_putty = "putty_private_key" in active
+        has_aws_word = "aws_secret_word" in active
+        has_bare = bool(active.intersection({"bearer_token", "basic_auth"}))
+        has_tokens = bool(
+            active.intersection(
                 {
                     "aws_access_key",
                     "github_token",
@@ -2029,26 +2070,14 @@ class Redactor:
                     "jwt",
                     "vendor_token",
                 }
-            ):
-                found = self._known_token_at(text, lower, index)
-            if found is None and "authorization_header" in active:
-                found = self._scan_header(text, lower, index)
-                if found is not None:
-                    pending = Counter(getattr(self, "_last_counts", Counter()))
-                    self._last_counts = Counter()
-            if found is None and "db_url" in active:
-                found = self._scan_url(text, lower, index)
-            if (
-                found is None
-                and "url_secret_param" in active
-                and text[index] in "?&#"
-            ):
-                found = self._scan_query(text, index)
-            if found is None and active.intersection(
-                {"env_secret_assignment"}
-            ):
-                found = self._scan_env_command(text, lower, index)
-            if found is None and active.intersection(
+            )
+        )
+        has_header = "authorization_header" in active
+        has_url = "db_url" in active
+        has_query = "url_secret_param" in active
+        has_env = "env_secret_assignment" in active
+        has_commands = bool(
+            active.intersection(
                 {
                     "mysql_password",
                     "sshpass_password",
@@ -2064,49 +2093,181 @@ class Redactor:
                     "windows_net_use_user",
                     "long_password_flag",
                 }
-            ):
-                found = self._scan_command(text, lower, index)
-                if found is not None and len(found) == 3:
-                    pending = found[2]
-                    found = found[:2]
-            if found is None and active.intersection(
+            )
+        )
+        has_yaml = bool(
+            active.intersection(
                 {"yaml_block_secret", "yaml_secret_block", "k8s_secret"}
-            ):
-                found = self._scan_yaml(text, lower, index)
-                if found is not None and len(found) == 3:
-                    pending = found[2]
-                    found = found[:2]
-            if found is None and active.intersection(
+            )
+        )
+        has_assignment = bool(
+            active.intersection(
                 {
                     "password_assignment",
                     "bare_env_secret_assignment",
                     "passphrase_assignment",
                     "aws_secret_key",
                 }
+            )
+        )
+        has_pii = bool(active.intersection(IDENTITY_PATTERNS))
+        has_ipv6 = "ipv6" in active
+        token_second = {
+            "a": "kis",
+            "g": "hil",
+            "x": "o",
+            "n": "p",
+            "s": "kt",
+            "r": "k",
+            "f": "w",
+            "i": "q",
+            "e": "y",
+            "h": "t",
+        }
+        counts: Counter = Counter()
+        output: List[str] = []
+        index = 0
+        length = len(text)
+        while index < length:
+            ch = text[index]
+            if ch == "<":
+                placeholder = PLACEHOLDER_RE.match(text, index)
+                if placeholder:
+                    output.append(placeholder.group(0))
+                    index = placeholder.end()
+                    continue
+            found = None
+            pending = None
+            at_word = False
+            if ch == "<":
+                if "password_assignment" in active:
+                    found = self._scan_xml(text, lower, index)
+            elif ch == "-":
+                at_word = index == 0 or not self._is_word_char(text[index - 1])
+                if (
+                    at_word
+                    and has_private
+                    and lower.startswith("-----begin ", index)
+                ):
+                    found = self._scan_private_key(text, lower, index)
+                if (
+                    found is None
+                    and at_word
+                    and has_commands
+                    and lower.startswith("--", index)
+                    and index + 2 < length
+                    and (text[index + 2].isalnum() or text[index + 2] == "_")
+                ):
+                    found = self._scan_long_flag(text, lower, index)
+            elif ch in "?&#":
+                if has_query:
+                    found = self._scan_query(text, index)
+            elif ch == "/":
+                if has_url and lower.startswith("//", index):
+                    found = self._scan_url(text, lower, index)
+            elif ch == "$":
+                if has_env:
+                    found = self._scan_env_command(text, lower, index)
+            elif ch.isalnum() or ch == "_":
+                at_word = index == 0 or not self._is_word_char(text[index - 1])
+                if at_word and ch in "pP" and has_putty:
+                    found = self._scan_putty(text, lower, index)
+                if found is None and at_word and ch in "sS" and has_aws_word:
+                    found = self._scan_aws_secret_word(text, lower, index)
+                if found is None and at_word and ch in "bB" and has_bare:
+                    found = self._scan_bare_auth(text, lower, index)
+                token_start = index == 0 or not (
+                    text[index - 1].isalnum() or text[index - 1] == "_"
+                )
+                if (
+                    found is None
+                    and token_start
+                    and has_tokens
+                    and ch.lower() in token_second
+                    and index + 1 < length
+                    and lower[index + 1] in token_second[ch.lower()]
+                ):
+                    found = self._known_token_at(text, lower, index)
+                if (
+                    found is None
+                    and at_word
+                    and has_header
+                    and text.find(":", index, index + 64) >= 0
+                ):
+                    found = self._scan_header(text, lower, index)
+                    if found is not None:
+                        pending = getattr(self, "_last_counts", None)
+                        self._last_counts = Counter()
+                if (
+                    found is None
+                    and at_word
+                    and has_url
+                    and ch.isalpha()
+                    and text.find("://", index, index + 64) >= 0
+                ):
+                    found = self._scan_url(text, lower, index)
+                if found is None and at_word and has_env and ch in "sSeE":
+                    found = self._scan_env_command(text, lower, index)
+                if found is None and at_word and has_commands:
+                    found = self._scan_command(text, lower, index)
+                    if found is not None and len(found) == 3:
+                        pending = found[2]
+                        found = found[:2]
+            if (
+                found is None
+                and has_yaml
+                and (index == 0 or text[index - 1] == "\n")
+            ):
+                found = self._scan_yaml(text, lower, index)
+                if found is not None and len(found) == 3:
+                    pending = found[2]
+                    found = found[:2]
+            if (
+                found is None
+                and has_assignment
+                and at_word
+                and (ch.isalnum() or ch == "_")
             ):
                 found = self._scan_assignment(text, lower, index)
-            if found is None and "long_password_flag" in active:
-                found = self._scan_long_flag(text, lower, index)
-            if found is None and active.intersection({"bearer_token", "basic_auth"}):
-                found = self._scan_bare_auth(text, lower, index)
-            if found is None and active.intersection(IDENTITY_PATTERNS):
-                pii = self._scan_pii(text, index, active, stable_identity)
-                if pii is not None:
-                    start, end, replacement = pii
-                    if start == index:
-                        found = (end, replacement)
+            if found is None and has_pii and ch.isalnum():
+                pii_trigger = False
+                if ch.isdigit():
+                    probe = index
+                    digits = 0
+                    limit = min(length, index + 32)
+                    while probe < limit and (
+                        text[probe].isdigit() or text[probe] in "-. ()+"
+                    ):
+                        if text[probe].isdigit():
+                            digits += 1
+                        probe += 1
+                    pii_trigger = digits >= 4
+                elif at_word and "@" in text[index : index + 256]:
+                    pii_trigger = True
+                elif has_ipv6 and ch in "0123456789abcdefABCDEF":
+                    pii_trigger = True
+                if pii_trigger:
+                    pii = self._scan_pii(text, index, active, stable_identity)
+                    if pii is not None:
+                        start, end, replacement = pii
+                        if start == index:
+                            found = (end, replacement)
             if found is not None:
                 end, replacement = found
                 original = text[index:end]
-                if replacement != original and not pending:
-                    name = getattr(self, "_last_emit_name", None)
-                    if name in active:
-                        pending[name] += 1
-                counts.update(pending)
+                if replacement != original:
+                    if pending:
+                        counts.update(pending)
+                    else:
+                        name = getattr(self, "_last_emit_name", None)
+                        if name in active:
+                            counts[name] += 1
+                elif pending:
+                    counts.update(pending)
                 output.append(replacement)
                 index = end
                 continue
-            output.append(text[index])
+            output.append(ch)
             index += 1
         return "".join(output), dict(counts)
 

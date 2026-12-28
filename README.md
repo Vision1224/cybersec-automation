@@ -256,6 +256,9 @@ Detected forms include:
   Azure storage `AccountKey=` / `SharedAccessSignature=` and SAS `sig=`,
   `passphrase: <value>`, and `set` / `export` / `$env:` variables whose names end in
   `PASSWORD`, `SECRET`, `TOKEN` or `KEY`;
+- header-style names such as `X-Api-Key`, `X-Auth-Token` and `Api-Key` in colon,
+  `key=value`, JSON and URL-query forms, and XML elements such as
+  `<password>…</password>`;
 - private keys (including truncated PEM blocks, PGP private key blocks, case-insensitive
   or unusual headers such as `-----begin EC private key-----`, and PuTTY key files with
   `Private-Lines:`), AWS keys and session tokens, GitHub/GitLab/Slack tokens, Stripe,
@@ -313,9 +316,10 @@ secret key (for example `password=1234`) are still redacted.
 
 Redaction is **pattern based**. It recognizes the common forms above, but it is not a
 compliance control and can miss other credential formats. Review the artifacts before
-sharing them. The pattern set is written to stay linear on long unbroken input, including
-alternating runs such as `a-`, `a.`, `a_`, `a/`, `a=` and `a:` repeated to
-1,000,000 (1 MiB) characters, so a single large event cannot stall the pipeline.
+sharing them. The pattern set is written to stay linear on long unbroken input for any
+repeated short unit, including punctuation runs, words such as `password`, `Bearer ` and
+`-----BEGIN `, and XML tags repeated to 1,000,000 (1 MiB) characters, so a single large
+event cannot stall the pipeline.
 
 Known limits: homoglyph or fullwidth key names, zero-width characters inside key names,
 base64-encoded config text, and a key name split across fields are not detected. These

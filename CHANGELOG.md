@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Redaction is linear for any repeated short unit at 1 MiB, including `<password>`,
+  `password`, `Bearer `, `--password `, `-----BEGIN `, `</password>` and `a1-`; scanner
+  dispatch no longer walks every pattern at every character.
+- XML elements such as `<password>XmlFake31</password>` are redacted.
+- Header-style names (`X-Api-Key`, `X-Auth-Token`, `Api-Key`) are redacted in
+  `key=value` form as well as colon, JSON and query forms.
+- The Hypothesis `ci` profile (500 examples) is registered in `tests/conftest.py`;
+  property tests no longer hard-code `max_examples`.
 - Redaction is linear again on alternating punctuation runs (`a-`, `a.`, `a_`, `a/`, `a=`,
   `a:` repeated to 1,000,000 (1 MiB) characters) and on long values under secret keys. The
   URL userinfo pattern now bounds the scheme name and accepts scheme-less
