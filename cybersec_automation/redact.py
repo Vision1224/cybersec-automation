@@ -528,6 +528,34 @@ def _looks_like_secret_value(value: str) -> bool:
     return classes >= 2 or len(cleaned) >= 24
 
 
+def _authorization_credential_span(token: str, single: bool) -> Optional[Tuple[int, int]]:
+    """Span of the credential inside one whitespace-delimited header token."""
+    start = 0
+    end = len(token)
+    while start < end and token[start] in "\"'":
+        start += 1
+    while end > start and token[end - 1] in "\"',;":
+        end -= 1
+    core = token[start:end]
+    if not core or is_placeholder(core) or _starts_with_placeholder(core):
+        return None
+    lowered = core.lower()
+    if lowered in _BENIGN_SECRET_VALUES or lowered in _PROSE_FIRST_WORDS:
+        return None
+    if len(core) < 4:
+        return None
+    if not any(char.isalpha() for char in core):
+        return None
+    if (
+        single
+        or len(core) >= 12
+        or _looks_like_secret_value(core)
+        or any(char.isdigit() for char in core)
+    ):
+        return start, end
+    return None
+
+
 def _url_secret_context(match: "re.Match[str]") -> bool:
     if match.groupdict().get("key", "").lower() == "key":
         return _looks_like_secret_value(match.group("secret"))
@@ -1307,6 +1335,24 @@ class Redactor:
         if scheme in self._AUTH_SCHEMES and rest.strip():
             name = "bearer_token" if scheme == "bearer" else "authorization_header"
             return leading + self._emit(name, rest.strip()), 1
+        # Unknown scheme: the first field after the scheme is still a credential.
+        # Only the credential token is replaced so trailing context stays readable.
+        offset = len(leading) + len(first)
+        tokens = list(re.finditer(r"\S+", value[offset:]))
+        if not tokens:
+            return value, 0
+        single = len(tokens) == 1
+        for match in tokens:
+            span = _authorization_credential_span(match.group(0), single)
+            if span is None:
+                continue
+            start = offset + match.start() + span[0]
+            end = offset + match.start() + span[1]
+            return (
+                value[:start]
+                + self._emit("authorization_header", value[start:end])
+                + value[end:]
+            ), 1
         return value, 0
 
     def _redact_cookie_line(self, value: str, set_cookie: bool) -> Tuple[str, int]:

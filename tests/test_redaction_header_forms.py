@@ -14,6 +14,14 @@ HIDDEN = [
     ("Authorization: HOBA result=FakeAa6", "FakeAa6"),
     ("x-api-key:FakeHa2value", "FakeHa2value"),
     ("X-Goog-Api-Key: FakeGoog12345", "FakeGoog12345"),
+    # Any Authorization scheme carries a credential, not only the registered ones.
+    ("Authorization: CustomScheme FakeUnknown1", "FakeUnknown1"),
+    ("Authorization: SomeNewAuth FakeUnknown2", "FakeUnknown2"),
+    ("Proxy-Authorization: Whatever FakeUnknown3", "FakeUnknown3"),
+    ("X-Authorization: CustomScheme FakeUnknown4", "FakeUnknown4"),
+    ("Authorization: CustomScheme short1", "short1"),
+    ("upstream sent Authorization: CustomScheme FakeUnknown5 to the gateway", "FakeUnknown5"),
+    ('curl -H "Authorization: CustomScheme FakeUnknown6" https://h.example', "FakeUnknown6"),
 ]
 
 UNCHANGED = [
