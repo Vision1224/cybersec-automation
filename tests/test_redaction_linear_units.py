@@ -53,6 +53,7 @@ def test_repeated_unit_is_linear(unit):
 
 KEYWORD_UNITS = (
     "<", "</", "`<&", "<a", ".'mysql -p", "a=", "1.", "curl ", "#//", "://AKIA=", "//a=",
+    "password=<<A\nx", "PASSWORD=\\\n", "password:\n\n",
 )
 
 

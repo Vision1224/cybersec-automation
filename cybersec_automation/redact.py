@@ -553,6 +553,9 @@ _ANGLE_SPAN = re.compile(r"<[^<>]{0,256}>")
 # Same character classes as the old loops: isalnum() or "._%+-" (local part), and
 # isalnum() or ".-" (domain); [^\W_] is a letter or digit.
 # isalnum() or "_.%-", not running into "%3d" (an encoded "=")
+_HEREDOC_START = re.compile(
+    r"<<-?[ \t]*(?P<q>[\"']?)(?P<marker>[A-Za-z_][A-Za-z0-9_]{0,31})(?P=q)[ \t]*\r?\n"
+)
 _URL_HARD_RUN = re.compile(r"[^ \t\r\n\"')>?#]*")
 _URL_HOST_RUN = re.compile(r"[^ \t\r\n\"')>/?#]*")
 _URL_TAIL_RUN = re.compile(r"[^ \t\r\n\"')>\]]*")
@@ -589,6 +592,40 @@ def _bounded_run(text: str, index: int, run: "re.Pattern[str]", maximum: int) ->
 def _xml_attr_value(match: "re.Match[str]") -> str:
     value = match.group("dq")
     return value if value is not None else (match.group("sq") or "")
+
+
+_HEREDOC_LOOKAHEAD = 65536
+_heredoc_memo: Dict[str, Tuple[Any, int, int, int]] = {}
+
+
+@functools.lru_cache(maxsize=64)
+def _heredoc_line(marker: str) -> "re.Pattern[str]":
+    return re.compile(r"(?m)^[ \t]*" + re.escape(marker) + r"[ \t]*\r?$")
+
+
+def _heredoc_terminator(text: str, start: int, marker: str) -> int:
+    """Start of the line that ends a heredoc body (the marker alone, maybe indented),
+    looking at most 64 KiB ahead; -1 if there is none.
+
+    The last answer per marker is remembered, so many heredoc starts on one long
+    line do not each search the same 64 KiB again.
+    """
+    limit = min(len(text), start + _HEREDOC_LOOKAHEAD)
+    hit = _heredoc_memo.get(marker)
+    search_from = start
+    if hit is not None and hit[0] is text and hit[1] <= start:
+        found, searched_to = hit[2], hit[3]
+        if found >= start:
+            return found if found < limit else -1
+        if searched_to >= limit:
+            return -1
+        search_from = max(start, searched_to - len(marker) - 64)
+    match = _heredoc_line(marker).search(text, search_from, limit)
+    found = match.start() if match else -1
+    if len(_heredoc_memo) > 64:
+        _heredoc_memo.clear()
+    _heredoc_memo[marker] = (text, start, found, limit)
+    return found
 
 
 def _luhn(candidate: str) -> bool:
@@ -2057,14 +2094,45 @@ class Redactor:
             return None
         while cursor < len(text) and text[cursor] in " \t":
             cursor += 1
-        if cursor < len(text) and text[cursor] == "\n":
-            next_start = cursor + 1
-            while next_start < len(text) and text[next_start] in " \t":
-                next_start += 1
-            if next_start < len(text) and text[next_start] != "\n":
-                cursor = next_start
+        # A value on a following line: after blank lines (at most three) or after a
+        # shell line continuation ("PASSWORD=\\" then the value on the next line).
+        probe = cursor
+        if text.startswith("\\\n", probe) or text.startswith("\\\r\n", probe):
+            probe = text.find("\n", probe) + 1
+            while probe < len(text) and text[probe] in " \t":
+                probe += 1
+            if probe < len(text) and text[probe] not in "\r\n":
+                cursor = probe
+        elif cursor < len(text) and text[cursor] in "\r\n":
+            for _ in range(4):
+                if probe < len(text) and text[probe] == "\r":
+                    probe += 1
+                if probe >= len(text) or text[probe] != "\n":
+                    break
+                probe += 1
+                while probe < len(text) and text[probe] in " \t":
+                    probe += 1
+                if probe < len(text) and text[probe] not in "\r\n":
+                    cursor = probe
+                    break
         if cursor >= len(text):
             return None
+        heredoc = _HEREDOC_START.match(text, cursor)
+        if heredoc is not None:
+            # secret = <<EOF ... EOF (HCL, shell): the body up to the terminator line.
+            marker = heredoc.group("marker")
+            body_start = heredoc.end()
+            terminator = _heredoc_terminator(text, body_start, marker)
+            if terminator < 0:
+                return None
+            body = text[body_start:terminator]
+            newline = body[len(body.rstrip("\r\n")) :]
+            body = body[: len(body) - len(newline)]
+            if not body.strip() or not _is_meaningful_assignment_secret(body.strip()):
+                return None
+            return terminator, (
+                text[index:body_start] + self._emit("password_assignment", body) + newline
+            )
         if text[cursor] in "\"'":
             quote = text[cursor]
             close = text.find(quote, cursor + 1)
