@@ -86,6 +86,7 @@ KEYWORD_UNITS = (
     '<setting name="secret">', '<setting name="secret"> ',
     'password="""', "secret='''x", 'password="""\n',
     "export PASSWORD=\\\n", "\\\n", "PASSWORD=\\\n\\\n",
+    "machine h\n", "\n  machine ", "machine h login u\n", " m",
 )
 
 

@@ -553,11 +553,13 @@ _ANGLE_SPAN = re.compile(r"<[^<>]{0,256}>")
 # Same character classes as the old loops: isalnum() or "._%+-" (local part), and
 # isalnum() or ".-" (domain); [^\W_] is a letter or digit.
 # isalnum() or "_.%-", not running into "%3d" (an encoded "=")
-# .netrc: "machine <host>" or "default", then login/account/password pairs on one line.
+# .netrc: "machine <host>" or "default", then login/account/password pairs, on one
+# line or one per line (tokens may be separated by any whitespace, newlines too).
 _NETRC_LINE = re.compile(
-    r"[ \t]*(?:machine[ \t]+\S+|default)(?:[ \t]+(?:login|account)[ \t]+\S+)*"
-    r"[ \t]+password[ \t]+(?P<secret>\S+)"
+    r"[ \t]*(?:machine[ \t]+\S+|default)(?:\s+(?:login|account)\s+\S+){0,8}"
+    r"\s+password[ \t]+(?P<secret>\S+)"
 )
+_NETRC_SPAN = 4096
 # .pgpass: host:port:database:user:password, the port a number or "*".
 # The host is "*" or holds a letter, so a time stamp such as 10:30:00:INFO:x is not one.
 _PGPASS_LINE = re.compile(
@@ -670,6 +672,14 @@ def _value_start(text: str, cursor: int, blank_lines: bool) -> int:
                 cursor = probe
                 break
     return cursor
+
+
+def _indented_line_start(text: str, index: int) -> bool:
+    """True when only spaces or tabs stand between the line start and index."""
+    back = index - 1
+    while back >= 0 and text[back] in " \t":
+        back -= 1
+    return back < 0 or text[back] == "\n"
 
 
 def _bounded_run(text: str, index: int, run: "re.Pattern[str]", maximum: int) -> int:
@@ -2174,19 +2184,18 @@ class Redactor:
     def _scan_credential_file_line(self, text: str, lower: str, index: int):
         """One line of a .netrc ("machine h login u password x") or a .pgpass
         ("host:port:database:user:password") file."""
+        if lower.startswith("machine", index) or lower.startswith("default", index):
+            netrc = _NETRC_LINE.match(text, index, min(len(text), index + _NETRC_SPAN))
+            if netrc is not None:
+                secret = netrc.group("secret")
+                if is_placeholder(secret) or not _is_meaningful_assignment_secret(secret):
+                    return None
+                start, stop = netrc.span("secret")
+                return stop, text[index:start] + self._emit("password_assignment", secret)
         line_end = self._line_end(text, index)
         if line_end - index > 4096:
             return None
         line = text[index:line_end]
-        netrc = _NETRC_LINE.match(line)
-        if netrc is not None:
-            secret = netrc.group("secret")
-            if is_placeholder(secret) or not _is_meaningful_assignment_secret(secret):
-                return None
-            start, stop = netrc.span("secret")
-            return line_end, (
-                line[:start] + self._emit("password_assignment", secret) + line[stop:]
-            )
         pgpass = _PGPASS_LINE.match(line)
         if pgpass is not None:
             secret = pgpass.group("secret")
@@ -2762,8 +2771,12 @@ class Redactor:
             if (
                 found is None
                 and "password_assignment" in active
-                and (index == 0 or text[index - 1] == "\n")
                 and (ch.isalnum() or ch in "*[")
+                and (
+                    index == 0
+                    or text[index - 1] == "\n"
+                    or (ch in "mdMD" and _indented_line_start(text, index))
+                )
             ):
                 found = self._scan_credential_file_line(text, lower, index)
             if (
