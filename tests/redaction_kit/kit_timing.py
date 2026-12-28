@@ -15,8 +15,9 @@ Rules (judge()), each checked per shape:
   - the fitted exponent of the size-dependent part, from the differences between
     the three sizes, must stay under MAX_EXPONENT, so a fixed cost cannot hide
     quadratic growth (a fixed cost cancels out in the differences)
-  - the 1 MiB time must stay under CEILING_FACTOR times a linear pure-Python
-    reference timed in the same process, so the ceiling follows the machine
+  - the time at every size must stay under CEILING_FACTOR times a linear pure-Python
+    reference timed on the same line in the same process, so the ceiling follows the
+    machine and a large fixed cost fails at the smallest size
 """
 import json
 import math
@@ -28,7 +29,8 @@ SIZES = (64 * 1024, 256 * 1024, 1024 * 1024)
 REPS = (3, 3, 2)
 MAX_STEP_GROWTH = 5.0      # 4x is linear; n^1.16 reaches 5x per 4x step
 MAX_EXPONENT = 1.2         # fitted on the differences between sizes
-CEILING_FACTOR = 60.0      # times the reference loop at 1 MiB
+CEILING_FACTOR = 100.0     # times the reference loop, at every size
+MIN_CEILING_S = 0.05        # below this, process and timer noise dominate
 MIN_TIME_FOR_GROWTH = 0.02  # seconds; below this, timer noise dominates
 MIN_DIFF_FOR_FIT = 0.03     # seconds
 CHILD_TIMEOUT_S = 60
@@ -117,9 +119,11 @@ def child(repo, label):
     for n in SIZES:
         out = f(build_line(unit, n))
         secret_ok.append(not any(f"KitLongFake{t}9" in out for t in "SME"))
-    big = (unit * (SIZES[-1] // len(unit) + 1))[:SIZES[-1]]
-    ref = min(_timed(reference, big) for _ in range(3))
-    print(json.dumps({"t": times, "ref": ref, "secret_ok": secret_ok}))
+    refs = []
+    for n in SIZES:
+        plain = (unit * (n // len(unit) + 1))[:n]
+        refs.append(min(_timed(reference, plain) for _ in range(3)))
+    print(json.dumps({"t": times, "ref": refs[-1], "refs": refs, "secret_ok": secret_ok}))
 
 
 def _timed(fn, arg):
@@ -151,10 +155,13 @@ def judge(label, result):
         k = math.log(d2 / d1) / math.log(4)
         if k >= MAX_EXPONENT:
             fails.append(f"{label}: size-dependent time grows like n^{k:.2f}")
-    ceiling = CEILING_FACTOR * ref
-    if t[2] >= ceiling:
-        fails.append(f"{label}: 1 MiB took {t[2]:.2f}s, ceiling {ceiling:.2f}s "
-                     f"({CEILING_FACTOR:g}x a {ref * 1000:.1f} ms reference loop)")
+    refs = result.get("refs") or [ref * size / SIZES[-1] for size in SIZES]
+    for size, took, base in zip(SIZES, t, refs):
+        ceiling = max(CEILING_FACTOR * base, MIN_CEILING_S)
+        if took >= ceiling:
+            fails.append(f"{label}: {size // 1024} KiB took {took:.2f}s, ceiling {ceiling:.2f}s "
+                         f"({CEILING_FACTOR:g}x a {base * 1000:.1f} ms reference loop)")
+            break
     return fails
 
 
