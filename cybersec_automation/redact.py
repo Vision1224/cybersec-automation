@@ -553,6 +553,10 @@ _ANGLE_SPAN = re.compile(r"<[^<>]{0,256}>")
 # Same character classes as the old loops: isalnum() or "._%+-" (local part), and
 # isalnum() or ".-" (domain); [^\W_] is a letter or digit.
 # isalnum() or "_.%-", not running into "%3d" (an encoded "=")
+_URL_HARD_RUN = re.compile(r"[^ \t\r\n\"')>?#]*")
+_URL_HOST_RUN = re.compile(r"[^ \t\r\n\"')>/?#]*")
+_URL_TAIL_RUN = re.compile(r"[^ \t\r\n\"')>\]]*")
+_URL_DELIM = re.compile(r"[\r\n?#\"')>]")
 _HEADER_BARE_VALUE = re.compile(r"[^\s\"',;]{0,4096}")
 _KEY_RUN = re.compile(r"(?:(?!%3[dD])[\w.%\-])*")
 # isalnum() or "-_"
@@ -1326,6 +1330,43 @@ class Redactor:
             cursor = value_end
         return "".join(output), count
 
+    def _url_run_end(self, text: str, start: int, key: str, pattern: "re.Pattern[str]") -> int:
+        """End of the run that pattern matches at start, remembered per run.
+
+        Every start inside one run ends at the same place, so a line with many URL
+        starts no longer rescans the same run from each one (that was O(n^2)).
+        """
+        memo = self.__dict__.setdefault("_url_run_memo", {})
+        hit = memo.get(key)
+        if hit is not None and hit[0] is text and hit[1] <= start <= hit[2]:
+            return hit[2]
+        end = pattern.match(text, start).end()
+        memo[key] = (text, start, end)
+        return end
+
+    def _last_at_before(self, text: str, start: int, stop: int) -> int:
+        """text.rfind("@", start, stop), remembered per stop: the answer for a later
+        start is the same position when it is still at or after that start."""
+        memo = self.__dict__.setdefault("_url_at_memo", {})
+        hit = memo.get(stop)
+        if hit is not None and hit[0] is text and start >= hit[1]:
+            return hit[2] if hit[2] >= start else -1
+        at = text.rfind("@", start, stop)
+        if len(memo) > 64:
+            memo.clear()
+        memo[stop] = (text, start, at)
+        return at
+
+    def _first_url_delim(self, text: str, start: int) -> int:
+        """Index of the first of CR, LF, ?, #, quote, ')' or '>' at or after start."""
+        hit = self.__dict__.get("_url_delim_memo")
+        if hit is not None and hit[0] is text and hit[1] <= start <= hit[2]:
+            return hit[2]
+        match = _URL_DELIM.search(text, start)
+        pos = match.start() if match else len(text)
+        self.__dict__["_url_delim_memo"] = (text, start, pos)
+        return pos
+
     def _scan_url(self, text: str, lower: str, index: int):
         if not self._at_word_start(text, index):
             return None
@@ -1341,15 +1382,15 @@ class Redactor:
             if not lower.startswith("://", cursor):
                 return None
             authority_start = cursor + 3
-        hard_end = authority_start
-        while hard_end < len(text) and text[hard_end] not in " \t\r\n\"')>?#":
-            hard_end += 1
-        at = text.rfind("@", authority_start, hard_end)
+        hard_end = self._url_run_end(text, authority_start, "hard", _URL_HARD_RUN)
+        at = self._last_at_before(text, authority_start, hard_end)
         if at < 0:
-            at = text.rfind("@", authority_start, len(text))
-            if at >= 0 and any(
-                c in text[authority_start:at] for c in "\r\n?#\"')>"
-            ):
+            last_at = self.__dict__.get("_url_last_at")
+            if last_at is None or last_at[0] is not text:
+                last_at = (text, text.rfind("@"))
+                self.__dict__["_url_last_at"] = last_at
+            at = last_at[1] if last_at[1] >= authority_start else -1
+            if at >= 0 and self._first_url_delim(text, authority_start) < at:
                 at = -1
         if at < 0:
             host_start = authority_start
@@ -1358,12 +1399,8 @@ class Redactor:
             user, separator, secret = userinfo.partition(":")
             host_start = at + 1
             if separator and secret:
-                host_end = host_start
-                while host_end < len(text) and text[host_end] not in " \t\r\n\"')>/?#":
-                    host_end += 1
-                url_end = host_end
-                while url_end < len(text) and text[url_end] not in " \t\r\n\"')>]":
-                    url_end += 1
+                host_end = self._url_run_end(text, host_start, "host", _URL_HOST_RUN)
+                url_end = self._url_run_end(text, host_end, "url", _URL_TAIL_RUN)
                 tail, found = self._redact_query_text(text[host_end:url_end])
                 if found:
                     tail = text[host_start:host_end] + tail
@@ -1377,15 +1414,19 @@ class Redactor:
                     + "@"
                     + tail
                 )
-        host_end = host_start
-        while host_end < len(text) and text[host_end] not in " \t\r\n\"')>/?#":
-            host_end += 1
-        url_end = host_end
-        while url_end < len(text) and text[url_end] not in " \t\r\n\"')>]":
-            url_end += 1
-        tail, found = self._redact_query_text(text[host_end:url_end])
+        host_end = self._url_run_end(text, host_start, "host", _URL_HOST_RUN)
+        url_end = self._url_run_end(text, host_end, "url", _URL_TAIL_RUN)
+        # Query redaction only looks forward from each "?&#", so if it found nothing in
+        # text[a:url_end] it finds nothing in any later suffix text[b:url_end], b > a.
+        memo = self.__dict__.get("_url_nothing_memo")
+        if memo is not None and memo[0] is text and memo[1] == url_end and host_end >= memo[2]:
+            tail, found = "", 0
+        else:
+            tail, found = self._redact_query_text(text[host_end:url_end])
+            if not found:
+                self.__dict__["_url_nothing_memo"] = (text, url_end, host_end)
         if not found:
-            if "=" in text[host_end:url_end]:
+            if text.find("=", host_end, url_end) >= 0:
                 return None
             return url_end, text[index:url_end]
         return url_end, text[index:host_end] + tail

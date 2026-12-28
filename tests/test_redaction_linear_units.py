@@ -51,7 +51,9 @@ def test_repeated_unit_is_linear(unit):
         )
 
 
-KEYWORD_UNITS = ("<", "</", "`<&", "<a", ".'mysql -p", "a=", "1.", "curl ", "#//")
+KEYWORD_UNITS = (
+    "<", "</", "`<&", "<a", ".'mysql -p", "a=", "1.", "curl ", "#//", "://AKIA=", "//a=",
+)
 
 
 @pytest.mark.parametrize("unit", KEYWORD_UNITS, ids=[repr(unit) for unit in KEYWORD_UNITS])
