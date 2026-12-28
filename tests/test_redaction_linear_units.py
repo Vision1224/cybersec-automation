@@ -7,8 +7,10 @@ import time
 import pytest
 from cybersec_automation.redact import Redactor
 
-SIZE = 1024 * 1024
-LIMIT_SECONDS = 1.0
+SMALL_SIZE = 256 * 1024
+LARGE_SIZE = 1024 * 1024
+CEILING_SECONDS = 3.0
+MAX_GROWTH = 6.0
 UNITS = (
     "=", ":", ";", "&", "?", "/", "@", '"', "'", "{", "}", "[", "]",
     "<", ">", " ", "-", "_", ".", "%", "+", "a", "1", "a1", "a-", "a1-",
@@ -20,10 +22,22 @@ UNITS = (
 )
 
 
+def _best_time(unit: str, size: int) -> float:
+    text = (unit * (size // len(unit) + 1))[:size]
+    runs = []
+    for _ in range(2):
+        started = time.perf_counter()
+        Redactor().redact_text(text)
+        runs.append(time.perf_counter() - started)
+    return min(runs)
+
+
 @pytest.mark.parametrize("unit", UNITS, ids=[repr(unit) for unit in UNITS])
 def test_repeated_unit_is_linear(unit):
-    text = (unit * (SIZE // len(unit) + 1))[:SIZE]
-    started = time.perf_counter()
-    Redactor().redact_text(text)
-    elapsed = time.perf_counter() - started
-    assert elapsed < LIMIT_SECONDS, f"{unit!r} took {elapsed:.3f}s at 1 MiB"
+    small = _best_time(unit, SMALL_SIZE)
+    large = _best_time(unit, LARGE_SIZE)
+    assert large < CEILING_SECONDS, f"{unit!r} took {large:.3f}s at 1 MiB"
+    if large >= 0.25:
+        assert large / small < MAX_GROWTH, (
+            f"{unit!r} grew {large / small:.1f}x from 256 KiB to 1 MiB"
+        )
