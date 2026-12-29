@@ -596,7 +596,7 @@ def _is_meaningful_secret(value: str) -> bool:
         or parts[0].isdigit()
     ):
         return False
-    if lowered.isdigit() and int(lowered) <= 65535:
+    if lowered.isdecimal() and int(lowered) <= 65535:
         return False
     return True
 
@@ -610,6 +610,11 @@ def _is_meaningful_assignment_secret(value: str) -> bool:
     if cleaned.isdigit():
         return True
     return _is_meaningful_secret(value)
+
+
+_STAR_RUN = re.compile(r"\**")
+_NON_SPACE_RUN = re.compile(r"\S*")
+_PATH_START = re.compile(r"\s*/")
 
 
 def _is_meaningful_env_secret(value: str) -> bool:
@@ -1185,11 +1190,103 @@ class Redactor:
         self.__dict__["_jwt_dot_cache"] = (text, start, end, dots)
         return dots
 
-    @classmethod
-    def _read_value(cls, text: str, index: int) -> int:
+    def _container_end(self, text: str, cursor: int) -> int:
+        # Every start inside one run without ",)]}" or a newline ends at the same place.
+        # Trailing blanks are trimmed here too, once per run.
+        hit = self.__dict__.get("_container_cache")
+        if hit is not None and hit[0] is text and hit[1] <= cursor <= hit[2]:
+            return hit[2]
+        end = _CONTAINER_VALUE.match(text, cursor).end()
+        while end > cursor and text[end - 1] in " \t":
+            end -= 1
+        self.__dict__["_container_cache"] = (text, cursor, end)
+        return end
+
+    # A value that runs to the end of the line is shared by every key before it on that
+    # line. _refused_in_place says "not a secret" without copying the rest of the line
+    # each time, which made "pass:could pass:could ..." O(n^2). Each helper remembers
+    # its last answer, so a shared stretch of text is walked once.
+
+    def _cleaned_end(self, text: str, start: int, end: int) -> int:
+        """End of text[start:end] after strip(), strip quotes, strip()."""
+        # One answer per end: keys on one line can have different value ends.
+        cache = self.__dict__.get("_cleaned_end_cache")
+        if cache is None or cache[0] is not text:
+            cache = self.__dict__["_cleaned_end_cache"] = (text, {})
+        hit = cache[1].get(end)
+        if hit is not None and start < hit:
+            return hit
+        stop = end
+        while stop > start and text[stop - 1].isspace():
+            stop -= 1
+        while stop > start and text[stop - 1] in "\"'":
+            stop -= 1
+        while stop > start and text[stop - 1].isspace():
+            stop -= 1
+        if stop > start:  # otherwise the trimming stopped only because of start
+            cache[1][end] = stop
+        return stop
+
+    def _word_end(self, text: str, start: int) -> int:
+        hit = self.__dict__.get("_word_end_cache")
+        if hit is not None and hit[0] is text and hit[1] <= start <= hit[2]:
+            return hit[2]
+        end = _NON_SPACE_RUN.match(text, start).end()
+        self.__dict__["_word_end_cache"] = (text, start, end)
+        return end
+
+    def _digits_end(self, text: str, start: int) -> int:
+        hit = self.__dict__.get("_digits_end_cache")
+        if hit is not None and hit[0] is text and hit[1] <= start < hit[2]:
+            return hit[2]
+        end = start
+        while end < len(text) and text[end].isdigit():
+            end += 1
+        self.__dict__["_digits_end_cache"] = (text, start, end)
+        return end
+
+    def _refused_in_place(self, text: str, start: int, end: int, prose: bool) -> bool:
+        """True only when the value checks would refuse text[start:end]: it is blank,
+        holds "***" beside other characters, or (when prose is set) is several words
+        of which the first is ordinary."""
+        while start < end and text[start].isspace():
+            start += 1
+        while start < end and text[start] in "\"'":
+            start += 1
+        while start < end and text[start].isspace():
+            start += 1
+        end = self._cleaned_end(text, start, end)
+        if start >= end:
+            return True
+        if self._holds_mask(text, start, end) and _STAR_RUN.match(text, start, end).end() < end:
+            return True
+        if not prose:
+            return False
+        space = self._word_end(text, start)
+        if space >= end:
+            return False
+        if space - start <= 16:
+            word = text[start:space].lower()
+            if word in _BENIGN_SECRET_VALUES or word in _PROSE_FIRST_WORDS:
+                return True
+        return self._digits_end(text, start) >= space
+
+    def _holds_mask(self, text: str, start: int, end: int) -> bool:
+        """"***" in text[start:end], searching each part of a text about once."""
+        hit = self.__dict__.get("_mask_cache")
+        if hit is None or hit[0] is not text or hit[1] > start or 0 <= hit[2] < start:
+            hit = self.__dict__["_mask_cache"] = (text, start, text.find("***", start))
+        return 0 <= hit[2] <= end - 3
+
+    def _read_value(self, text: str, index: int) -> int:
+        # As in _read_token: every start inside one run ends at the same place.
+        hit = self.__dict__.get("_value_run_cache")
+        if hit is not None and hit[0] is text and hit[1] <= index < hit[2]:
+            return hit[2]
         end = index
         while end < len(text) and text[end] not in " \t\r\n,;&}\"'":
             end += 1
+        self.__dict__["_value_run_cache"] = (text, index, end)
         return end
 
     def _emit(self, name: str, secret: str, quote: str = "", stable: bool = False) -> str:
@@ -1836,6 +1933,11 @@ class Redactor:
                 + quote
             )
         value_end = self._read_value(text, cursor)
+        # "--password=***--password=***..." is one run that every flag on it shares.
+        # prose=True: _read_value does not stop at a no-break space or vertical tab, so
+        # that run can also be several words, refused for its first one.
+        if self._refused_in_place(text, cursor, value_end, prose=True):
+            return None
         value = text[cursor:value_end]
         if not _is_meaningful_assignment_secret(value):
             return None
@@ -2407,9 +2509,9 @@ class Redactor:
                 + self._emit("env_secret_assignment", value)
                 + quote
             )
-        value_end = text.find("\n", cursor)
-        if value_end < 0:
-            value_end = len(text)
+        value_end = self._line_end(text, cursor)
+        if self._refused_in_place(text, cursor, value_end, prose=False):
+            return None
         value = text[cursor:value_end].strip()
         if not value or not _is_meaningful_env_secret(value):
             return None
@@ -2458,6 +2560,19 @@ class Redactor:
         elif not (key_start > 0 and text[key_start - 1] == ";"):
             return -1
         line_end = self._line_end(text, cursor)
+        # A value found from an earlier key also ends the value of any key inside it,
+        # so a line of "pass:x;pass:x;..." is walked once per kind of opening quote.
+        cache = self.__dict__.get("_conn_end_cache")
+        if cache is None or cache[0] is not text:
+            cache = self.__dict__["_conn_end_cache"] = (text, {})
+        hit = cache[1].get((opener, line_end))
+        if hit is not None and hit[0] <= cursor <= hit[1]:
+            return hit[1]
+        end = self._connection_stop(text, cursor, line_end, opener)
+        cache[1][(opener, line_end)] = (cursor, end)
+        return end
+
+    def _connection_stop(self, text: str, cursor: int, line_end: int, opener: str) -> int:
         pos = cursor
         while True:
             stop = _CONN_STOP.search(text, pos, line_end)
@@ -2486,10 +2601,7 @@ class Redactor:
         if word_value:
             return _HEADER_BARE_VALUE.match(text, cursor).end()
         if quoted_key:
-            end = _CONTAINER_VALUE.match(text, cursor).end()
-            while end > cursor and text[end - 1] in " \t":
-                end -= 1
-            return end
+            return self._container_end(text, cursor)
         return self._line_end(text, cursor)
 
     def _scan_assignment(
@@ -2603,10 +2715,12 @@ class Redactor:
                 value_end = self._connection_value_end(text, index, cursor)
             if value_end < 0:
                 value_end = self._unquoted_value_end(text, cursor, quoted_key, force_word)
+            if normalized in {"pwd", "oldpwd"} and _PATH_START.match(text, cursor, value_end):
+                return None
+            if self._refused_in_place(text, cursor, value_end, prose=False):
+                return None
             value = text[cursor:value_end].strip()
             if not value or is_placeholder(value):
-                return None
-            if normalized in {"pwd", "oldpwd"} and value.startswith("/"):
                 return None
             if not _is_meaningful_env_secret(value):
                 return None
@@ -2619,10 +2733,12 @@ class Redactor:
                 value_end = self._connection_value_end(text, index, cursor)
             if value_end < 0:
                 value_end = self._unquoted_value_end(text, cursor, quoted_key, force_word)
+            if self._known_token_at(text, lower, cursor):
+                return None
+            if self._refused_in_place(text, cursor, value_end, prose=True):
+                return None
             value = text[cursor:value_end].strip()
             if not value or is_placeholder(value):
-                return None
-            if self._known_token_at(text, lower, cursor):
                 return None
             if normalized == "pass" and value.isdigit():
                 return None
@@ -2725,7 +2841,31 @@ class Redactor:
                 return index, end, self._emit("ipv6", candidate, stable=stable)
         return None
 
+    _TEXT_MEMOS = (
+        "_cleaned_end_cache",
+        "_command_unchanged",
+        "_conn_end_cache",
+        "_container_cache",
+        "_digits_end_cache",
+        "_jwt_dot_cache",
+        "_line_end_memo",
+        "_mask_cache",
+        "_token_run_cache",
+        "_url_at_memo",
+        "_url_delim_memo",
+        "_url_last_at",
+        "_url_nothing_memo",
+        "_url_run_memo",
+        "_value_run_cache",
+        "_word_end_cache",
+    )
+
     def _apply(self, text, patterns, *args, **kwargs):
+        # The scanners remember answers about the text in hand, keyed by the string
+        # object. Forget them, or redacting the same object again skips a command and
+        # leaves its password in clear.
+        for name in self._TEXT_MEMOS:
+            self.__dict__.pop(name, None)
         # Command arguments first: they need shell quoting rules that the scanner
         # does not follow. The scanner then sees placeholders and leaves them.
         text, first = self._redact_shell_arguments(text, {p.name for p in patterns})
