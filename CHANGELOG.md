@@ -6,13 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [1.0.0] - unreleased (prepared 2026-12-28)
+## [1.0.0] - 2026-12-28
 
 ### Fixed
 
 - A command whose output would overwrite a file it is reading (events, rules, severity profile,
   redaction policy, or a file redirected to standard input) now refuses before writing anything.
-- Quoted or escaped passwords after `mysql -p`, `sshpass -p` and `curl -u`, and Slack workflow
+- Quoted or escaped passwords after `mysql -p`, `sshpass -p` and `curl -u`, run directly or
+  inside a quoted shell command, and Slack workflow
   and trigger webhook URLs, are now redacted.
 - `Authorization`, `Proxy-Authorization` and `X-Authorization` headers with a scheme the
   redactor does not recognize now hide everything after the scheme word, including

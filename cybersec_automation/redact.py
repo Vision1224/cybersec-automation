@@ -456,7 +456,8 @@ def _is_secret_key(key: str) -> bool:
 
 
 # Unquoted "," and "}" also end a word, so a printed list or dict keeps its shape.
-_WORD_BREAKS = " \t\r;|&,}"
+# "|" does not: it can be part of a password in a logged argument list.
+_WORD_BREAKS = " \t\r;&,}"
 
 
 def _shell_words(line: str) -> Iterator[Tuple[int, int, str]]:
@@ -484,6 +485,14 @@ def _shell_words(line: str) -> Iterator[Tuple[int, int, str]]:
                     quote = ""
                 else:
                     value.append(char)
+            elif (
+                char == "'"
+                and 0 < index < length - 1
+                and line[start] != "-"
+                and line[index - 1].isalpha()
+                and line[index + 1].isalpha()
+            ):
+                value.append(char)  # an apostrophe in prose, as in "can't"
             elif char in "\"'":
                 quote = char
             elif char in _WORD_BREAKS:
@@ -494,6 +503,10 @@ def _shell_words(line: str) -> Iterator[Tuple[int, int, str]]:
         yield start, index, "".join(value)
 
 
+_PASSWORD_PROGRAMS = ("mysql", "mysqldump", "mysqladmin", "mysqlsh", "sshpass", "curl")
+_PROGRAM_PREFIX = re.compile(r"[|(`=]")
+
+
 def _secret_span(line: str, start: int, end: int) -> Tuple[int, int]:
     """Keep the quotes around a secret that is exactly one quoted string."""
 
@@ -502,7 +515,7 @@ def _secret_span(line: str, start: int, end: int) -> Tuple[int, int]:
     return start, end
 
 
-def _password_arguments(line: str) -> List[Tuple[int, int, str]]:
+def _password_arguments(line: str, depth: int = 0) -> List[Tuple[int, int, str]]:
     """Spans of the passwords given to mysql, sshpass and curl on one line."""
 
     spans: List[Tuple[int, int, str]] = []
@@ -521,8 +534,19 @@ def _password_arguments(line: str) -> List[Tuple[int, int, str]]:
                     end -= 1
             spans.append(_secret_span(line, raw, end) + (expected_name,))
             continue
-        program = value.rsplit("/", 1)[-1].lower()
-        if program in ("mysql", "mysqldump", "mysqladmin", "mysqlsh", "sshpass", "curl"):
+        if (
+            depth < 2  # bash -c "..." and ssh host "...": read the quoted command too
+            and line[start] in "\"'"
+            and end - start > 2
+            and line[end - 1] == line[start]
+            and any(name in value.lower() for name in _PASSWORD_PROGRAMS)
+        ):
+            inner = _password_arguments(line[start + 1 : end - 1], depth + 1)
+            spans.extend((a + start + 1, b + start + 1, name) for a, b, name in inner)
+            continue
+        # "$(curl", "(mysql", "cmd=mysql" and "x|mysql" all start the program.
+        program = _PROGRAM_PREFIX.split(value)[-1].rsplit("/", 1)[-1].lower()
+        if program in _PASSWORD_PROGRAMS:
             command = program
             continue
         if not value.startswith("-"):

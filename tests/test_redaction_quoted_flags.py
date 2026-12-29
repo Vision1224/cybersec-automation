@@ -53,3 +53,25 @@ def test_secret_is_hidden_and_redaction_is_stable(line):
 )
 def test_ordinary_commands_are_unchanged(line):
     assert Redactor(RedactionPolicy.default()).redact_text(line)[0] == line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "mysql -pab|Zq81fake",
+        "sshpass -p ab|Zq81fake ssh u@h",
+        "curl -u admin:ab|Zq81fake http://x",
+        "bash -c \"mysql -p'Zq81fake' db\"",
+        "ssh db1 \"mysql -p'Zq81fake' db\"",
+        "x=$(curl -u admin:'Zq81fake' http://x)",
+        "(mysql -p'Zq81fake')",
+        "can't connect: mysql -p'Zq81fake'",
+        "cmd=mysql -p'Zq81fake'",
+        "echo hi|mysql -p'abc Zq81fake'",
+    ],
+)
+def test_wrapped_and_piped_commands(line):
+    redactor = Redactor(RedactionPolicy.default())
+    once = redactor.redact_text(line)[0]
+    assert "Zq81fake" not in once
+    assert redactor.redact_text(once)[0] == once
