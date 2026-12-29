@@ -10,7 +10,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- A command whose output would overwrite its input file now refuses before writing anything.
+- A command whose output would overwrite a file it is reading (events, rules, severity profile,
+  redaction policy, or a file redirected to standard input) now refuses before writing anything.
 - `Authorization`, `Proxy-Authorization` and `X-Authorization` headers with a scheme the
   redactor does not recognize now hide everything after the scheme word, including
   digits-only values, multi-part credentials such as a signature, values shorter than

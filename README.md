@@ -60,6 +60,8 @@ python3 -m cybersec_automation run \
   -o /tmp/incident-run
 
 # optional install (adds the `cybersec` console script):
+python3 -m venv .venv
+. .venv/bin/activate
 pip install -e ".[dev]"
 cybersec --version
 bash examples/demo.sh
@@ -115,7 +117,7 @@ cybersec run -i events.jsonl --rules config/rules.json -o out --fail-on critical
 
 Exit codes: `0` success, `1` invalid input/configuration, `2` a finding at or above
 `--fail-on` severity. `-` means stdin/stdout. `.gz` input is supported. An output that
-would overwrite the input file is refused. Errors print a
+would overwrite a file the command is reading is refused. Errors print a
 single `error:` line with no traceback, and validation happens before any artifact is
 written, so a failed run never leaves a partial report directory.
 

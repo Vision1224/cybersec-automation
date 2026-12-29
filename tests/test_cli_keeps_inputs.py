@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -63,3 +65,45 @@ def test_run(name, tmp_path, capsys):
     source.write_bytes(EVENTS.read_bytes())
     _refused(["run", "-i", str(source), "-o", str(tmp_path)], source, capsys)
     assert [p.name for p in tmp_path.iterdir()] == [name]
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.parametrize(
+    "command, flag, source",
+    [
+        ("detect", "--rules", "config/rules.json"),
+        ("classify", "--profile", "config/severity_profile.json"),
+        ("classify", "--redaction-config", "config/redaction_policy.json"),
+    ],
+)
+def test_config_files(command, flag, source, canonical, tmp_path, capsys):
+    config = tmp_path / "config.json"
+    config.write_bytes((ROOT / source).read_bytes())
+    _refused([command, "-i", str(canonical), flag, str(config), "-o", str(config)], config, capsys)
+
+
+def test_run_rules_named_like_an_artifact(raw, tmp_path, capsys):
+    rules = tmp_path / "findings.json"
+    rules.write_bytes((ROOT / "config" / "rules.json").read_bytes())
+    _refused(["run", "-i", str(raw), "--rules", str(rules), "-o", str(tmp_path)], rules, capsys)
+
+
+def test_unexpanded_home_in_input(raw, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(raw.parent))
+    _refused(["normalize", "--input=~/raw.jsonl", "-o", str(raw)], raw, capsys)
+
+
+def test_stdin_redirected_from_the_output(raw):
+    before = raw.read_bytes()
+    with raw.open("rb") as stdin:
+        result = subprocess.run(
+            [sys.executable, "-m", "cybersec_automation", "normalize", "-i", "-", "-o", str(raw)],
+            stdin=stdin,
+            capture_output=True,
+            cwd=str(ROOT),
+        )
+    assert result.returncode == 1
+    assert b"refusing to overwrite input" in result.stderr
+    assert raw.read_bytes() == before
