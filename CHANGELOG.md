@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Redaction no longer freezes on a long line where many keys share one value, such as
+  "password: true password: true ..." (quadratic time: 16 s at 256 KiB, now under 1 s).
+  Redaction output is unchanged.
+
 ## [1.0.0] - 2026-12-28
 
 ### Fixed

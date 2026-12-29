@@ -612,6 +612,27 @@ def _is_meaningful_assignment_secret(value: str) -> bool:
     return _is_meaningful_secret(value)
 
 
+# A value that runs to the end of the line is shared by every key before it on that
+# line. These decide "not a secret" without copying the rest of the line each time,
+# which made "pass:could pass:could ..." O(n^2).
+# No two neighbouring repeats below may match the same character: "\s*[\"']*\s*"
+# backtracks quadratically on a long run of blanks.
+_LEADING_STRIP = r"\s*(?:[\"']+\s*)?"
+_WORD_THEN_MORE = re.compile(_LEADING_STRIP + r"(?P<word>\S{1,64})\s[\s\"']*[^\s\"']")
+_MASKED_CANDIDATE = re.compile(_LEADING_STRIP + r"(?![\s\"'*])|" + _LEADING_STRIP + r"\*{1,64}[^*\s\"']")
+_PATH_START = re.compile(r"\s*/")
+
+
+def _starts_like_prose(text: str, start: int, end: int) -> bool:
+    """True only when _is_meaningful_secret would refuse text[start:end] because it
+    is several words and the first one is ordinary."""
+    match = _WORD_THEN_MORE.match(text, start, end)
+    if match is None:
+        return False
+    word = match.group("word").lower()
+    return word in _BENIGN_SECRET_VALUES or word in _PROSE_FIRST_WORDS or word.isdigit()
+
+
 def _is_meaningful_env_secret(value: str) -> bool:
     cleaned = value.strip().strip("\"'").strip()
     if not cleaned:
@@ -1184,6 +1205,25 @@ class Redactor:
         dots = [i for i in range(start, end) if text[i] == "."]
         self.__dict__["_jwt_dot_cache"] = (text, start, end, dots)
         return dots
+
+    def _container_end(self, text: str, cursor: int) -> int:
+        # Every start inside one run without ",)]}" or a newline ends at the same place.
+        # Trailing blanks are trimmed here too, once per run.
+        hit = self.__dict__.get("_container_cache")
+        if hit is not None and hit[0] is text and hit[1] <= cursor <= hit[2]:
+            return hit[2]
+        end = _CONTAINER_VALUE.match(text, cursor).end()
+        while end > cursor and text[end - 1] in " \t":
+            end -= 1
+        self.__dict__["_container_cache"] = (text, cursor, end)
+        return end
+
+    def _holds_mask(self, text: str, start: int, end: int) -> bool:
+        """"***" in text[start:end], searching each part of a text about once."""
+        hit = self.__dict__.get("_mask_cache")
+        if hit is None or hit[0] is not text or hit[1] > start or 0 <= hit[2] < start:
+            hit = self.__dict__["_mask_cache"] = (text, start, text.find("***", start))
+        return 0 <= hit[2] <= end - 3
 
     @classmethod
     def _read_value(cls, text: str, index: int) -> int:
@@ -2486,10 +2526,7 @@ class Redactor:
         if word_value:
             return _HEADER_BARE_VALUE.match(text, cursor).end()
         if quoted_key:
-            end = _CONTAINER_VALUE.match(text, cursor).end()
-            while end > cursor and text[end - 1] in " \t":
-                end -= 1
-            return end
+            return self._container_end(text, cursor)
         return self._line_end(text, cursor)
 
     def _scan_assignment(
@@ -2603,10 +2640,14 @@ class Redactor:
                 value_end = self._connection_value_end(text, index, cursor)
             if value_end < 0:
                 value_end = self._unquoted_value_end(text, cursor, quoted_key, force_word)
+            if normalized in {"pwd", "oldpwd"} and _PATH_START.match(text, cursor, value_end):
+                return None
+            if self._holds_mask(text, cursor, value_end) and _MASKED_CANDIDATE.match(
+                text, cursor, value_end
+            ):
+                return None
             value = text[cursor:value_end].strip()
             if not value or is_placeholder(value):
-                return None
-            if normalized in {"pwd", "oldpwd"} and value.startswith("/"):
                 return None
             if not _is_meaningful_env_secret(value):
                 return None
@@ -2619,10 +2660,15 @@ class Redactor:
                 value_end = self._connection_value_end(text, index, cursor)
             if value_end < 0:
                 value_end = self._unquoted_value_end(text, cursor, quoted_key, force_word)
+            if self._known_token_at(text, lower, cursor):
+                return None
+            if _starts_like_prose(text, cursor, value_end) or (
+                self._holds_mask(text, cursor, value_end)
+                and _MASKED_CANDIDATE.match(text, cursor, value_end)
+            ):
+                return None
             value = text[cursor:value_end].strip()
             if not value or is_placeholder(value):
-                return None
-            if self._known_token_at(text, lower, cursor):
                 return None
             if normalized == "pass" and value.isdigit():
                 return None
