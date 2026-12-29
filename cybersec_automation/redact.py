@@ -1069,6 +1069,27 @@ class Redactor:
             end += 1
         return end
 
+    @classmethod
+    def _argument_span(cls, line: str, start: int) -> Tuple[int, int]:
+        """Span of one shell argument's text, following quotes and backslash escapes.
+
+        A quoted argument is returned without its quotes; an unclosed one runs to the
+        end of the line.
+        """
+
+        if start < len(line) and line[start] in "\"'":
+            close = _closing_quote(line, start + 1, line[start])
+            return start + 1, close if close >= 0 else len(line)
+        end = start
+        while True:
+            end = cls._read_value(line, end)
+            if end >= len(line) or end == start:
+                return start, end
+            if line[end - 1] == "\\" and line[end] in " \t\"'":
+                end += 1
+                continue
+            return start, end
+
     def _emit(self, name: str, secret: str, quote: str = "", stable: bool = False) -> str:
         self._last_emit_name = name
         if is_placeholder(secret) or _starts_with_placeholder(secret):
@@ -1288,7 +1309,14 @@ class Redactor:
                 d1, d2 = inside
                 if d1 - index >= 5 and d2 - d1 - 1 >= 5 and end - d2 - 1 >= 5:
                     return end, self._emit("jwt", text[index:end])
-        if lower.startswith("https://hooks.slack.com/services/", index):
+        if lower.startswith(
+            (
+                "https://hooks.slack.com/services/",
+                "https://hooks.slack.com/workflows/",
+                "https://hooks.slack.com/triggers/",
+            ),
+            index,
+        ):
             end = index
             while end < len(text) and text[end] not in " \t\r\n\"')>":
                 end += 1
@@ -1718,14 +1746,13 @@ class Redactor:
                 return None
             before_ok = found == 0 or not self._is_word_char(line[found - 1])
             after = found + len(flag)
-            if before_ok and after < len(line) and line[after] in "= \t":
+            if before_ok and after < len(line) and line[after] in "= \t\"'":
                 value_start = after
                 if line[value_start] == "=":
                     value_start += 1
                 while value_start < len(line) and line[value_start] in " \t":
                     value_start += 1
-                value_end = self._read_value(line, value_start)
-                return found, value_start, value_end
+                return (found,) + self._argument_span(line, value_start)
             cursor = found + 1
 
     def _short_flag_span(self, line: str, flag: str, start: int = 0):
@@ -1736,9 +1763,9 @@ class Redactor:
             return None
         after = found + len(flag)
         if after < len(line) and line[after] not in " \t=":
-            value_end = self._read_value(line, after)
-            if value_end > after:
-                return found, after, value_end
+            value_start, value_end = self._argument_span(line, after)
+            if value_end > value_start:
+                return found, value_start, value_end
         return None
 
     def _command_option_span(self, line: str, flag: str, start: int = 0):
@@ -1826,8 +1853,7 @@ class Redactor:
                 if span is None and flag == "-p":
                     found = line.find("-p", cursor)
                     if found >= 0:
-                        value_start = found + 2
-                        value_end = self._read_value(line, value_start)
+                        value_start, value_end = self._argument_span(line, found + 2)
                         if value_end > value_start:
                             span = (found, value_start, value_end)
                 if span is not None:
