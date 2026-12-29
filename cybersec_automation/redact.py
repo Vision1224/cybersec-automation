@@ -21,7 +21,7 @@ import os
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 from urllib.parse import unquote
 
 from cybersec_automation.models import SecurityEvent
@@ -453,6 +453,129 @@ def _is_secret_key(key: str) -> bool:
         right == "key" and left in _KEY_PAIR_PREFIXES
         for left, right in zip(tokens, tokens[1:])
     )
+
+
+# Unquoted "," and "}" also end a word, so a printed list or dict keeps its shape.
+# "|" does not: it can be part of a password in a logged argument list.
+_WORD_BREAKS = " \t\r;&,}"
+
+
+_CONTRACTION = re.compile(r"(?:s|t|re|ll|ve|d|m)\b")
+
+
+def _shell_words(line: str) -> Iterator[Tuple[int, int, str]]:
+    """Yield (start, end, value) for each shell word, joining quoted and escaped parts.
+
+    One pass over the line; an unclosed quote runs to the end of it.
+    """
+
+    index, length = 0, len(line)
+    while index < length:
+        if line[index] in _WORD_BREAKS:
+            index += 1
+            continue
+        start = index
+        value: List[str] = []
+        quote = ""
+        while index < length:
+            char = line[index]
+            if char == "\\" and quote != "'" and index + 1 < length:
+                value.append(line[index + 1])
+                index += 2
+                continue
+            if quote:
+                if char == quote:
+                    quote = ""
+                else:
+                    value.append(char)
+            elif (
+                char == "'"
+                and 0 < index < length - 1
+                and line[start] != "-"
+                and line[index - 1].isalpha()
+                and _CONTRACTION.match(line, index + 1)
+            ):
+                value.append(char)  # an apostrophe in prose, as in "can't"
+            elif char in "\"'":
+                quote = char
+            elif char in _WORD_BREAKS:
+                break
+            else:
+                value.append(char)
+            index += 1
+        yield start, index, "".join(value)
+
+
+_PASSWORD_PROGRAMS = ("mysql", "mysqldump", "mysqladmin", "mysqlsh", "sshpass", "curl")
+_PROGRAM_PREFIX = re.compile(r"[|(`=]")
+
+
+def _secret_span(line: str, start: int, end: int) -> Tuple[int, int]:
+    """Keep the quotes around a secret that is exactly one quoted string."""
+
+    if end - start >= 2 and line[start] in "\"'" and line.find(line[start], start + 1) == end - 1:
+        return start + 1, end - 1
+    return start, end
+
+
+def _password_arguments(line: str, depth: int = 0) -> List[Tuple[int, int, str]]:
+    """Spans of the passwords given to mysql, sshpass and curl on one line."""
+
+    spans: List[Tuple[int, int, str]] = []
+    command = ""
+    expected = ""  # pattern name, when the next word is the password
+    for start, end, value in _shell_words(line):
+        if expected:
+            raw, expected_name, expected = start, expected, ""
+            if expected_name == "curl_user_password":
+                colon = line.find(":", start, end)
+                if colon < 0:
+                    continue
+                raw = colon + 1
+                # "user:password" in one pair of quotes: leave the closing quote.
+                if line[start] in "\"'" and line.find(line[start], start + 1) == end - 1:
+                    end -= 1
+            spans.append(_secret_span(line, raw, end) + (expected_name,))
+            continue
+        if (
+            depth < 2  # bash -c "..." and ssh host "...": read the quoted command too
+            and line[start] in "\"'"
+            and end - start > 2
+            and line[end - 1] == line[start]
+            and any(name in value.lower() for name in _PASSWORD_PROGRAMS)
+        ):
+            inner = _password_arguments(line[start + 1 : end - 1], depth + 1)
+            if inner and not expected:
+                spans.extend((a + start + 1, b + start + 1, name) for a, b, name in inner)
+                continue
+        # "$(curl", "(mysql", "cmd=mysql" and "x|mysql" all start the program.
+        program = _PROGRAM_PREFIX.split(value)[-1].rsplit("/", 1)[-1].lower()
+        if program in _PASSWORD_PROGRAMS:
+            command = program
+            continue
+        if not value.startswith("-"):
+            if command == "sshpass":
+                command = ""  # the wrapped command starts; its -p is a port
+            continue
+        # Offset of the flag inside the raw word, past an opening quote.
+        offset = start + (1 if line[start] in "\"'" else 0)
+        last = end - 1 if offset > start and line[end - 1] == line[start] else end
+        if command.startswith("mysql"):
+            if value.startswith("-p") and len(value) > 2:
+                spans.append(_secret_span(line, offset + 2, last) + ("mysql_password",))
+        elif command == "sshpass":
+            if value == "-p":
+                expected = "sshpass_password"
+            elif value.startswith("-p"):
+                spans.append(_secret_span(line, offset + 2, last) + ("sshpass_password",))
+        elif command == "curl":
+            if value == "--user" or (value[1:].isalpha() and value.endswith("u")):
+                expected = "curl_user_password"
+            elif value.startswith(("-u", "--user=")):
+                colon = line.find(":", start, end)
+                if colon >= 0:
+                    spans.append(_secret_span(line, colon + 1, last) + ("curl_user_password",))
+    return [span for span in spans if span[1] > span[0]]
 
 
 def _is_meaningful_secret(value: str) -> bool:
@@ -1288,7 +1411,15 @@ class Redactor:
                 d1, d2 = inside
                 if d1 - index >= 5 and d2 - d1 - 1 >= 5 and end - d2 - 1 >= 5:
                     return end, self._emit("jwt", text[index:end])
-        if lower.startswith("https://hooks.slack.com/services/", index):
+        if lower.startswith(
+            (
+                "https://hooks.slack.com/services/",
+                "https://hooks.slack.com/workflows/",
+                "https://hooks.slack.com/triggers/",
+                "https://hooks.slack-gov.com/services/",
+            ),
+            index,
+        ):
             end = index
             while end < len(text) and text[end] not in " \t\r\n\"')>":
                 end += 1
@@ -2594,7 +2725,40 @@ class Redactor:
                 return index, end, self._emit("ipv6", candidate, stable=stable)
         return None
 
-    def _apply(
+    def _apply(self, text, patterns, *args, **kwargs):
+        # Command arguments first: they need shell quoting rules that the scanner
+        # does not follow. The scanner then sees placeholders and leaves them.
+        text, first = self._redact_shell_arguments(text, {p.name for p in patterns})
+        redacted, counts = self._scan_patterns(text, patterns, *args, **kwargs)
+        return redacted, dict(Counter(counts) + first)
+
+    def _redact_shell_arguments(self, text: str, active) -> Tuple[str, Counter]:
+        """Hide the password argument of mysql, sshpass and curl, however it is quoted."""
+
+        counts: Counter = Counter()
+        lower = text.lower()
+        if not any(name in lower for name in ("mysql", "sshpass", "curl")):
+            return text, counts
+        lines = text.split("\n")
+        for number, line in enumerate(lines):
+            spans = [span for span in _password_arguments(line) if span[2] in active]
+            # Joined once at the end, so a line with many commands stays linear.
+            parts: List[str] = []
+            done = 0
+            for start, end, name in spans:
+                value = line[start:end]
+                if start < done or _starts_with_placeholder(value):
+                    continue
+                if not _is_meaningful_secret(value):
+                    continue
+                parts += [line[done:start], self._emit(name, value)]
+                done = end
+                counts[name] += 1
+            if parts:
+                lines[number] = "".join(parts) + line[done:]
+        return "\n".join(lines), counts
+
+    def _scan_patterns(
         self, text: str, patterns: Sequence[Pattern], stable_identity: bool = False
     ) -> Tuple[str, Dict[str, int]]:
         if not text:

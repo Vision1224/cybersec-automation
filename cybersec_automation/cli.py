@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import stat
 import sys
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -152,6 +153,31 @@ def _report_formats(raw: str) -> List[str]:
     return formats
 
 
+def _keep_input(args: argparse.Namespace, *outputs: Optional[str]) -> None:
+    """Refuse, before anything is written, to replace a file being read."""
+
+    # realpath first: "new/../x" does not exist until "new" has been created.
+    resolved = [os.path.realpath(path) for path in outputs if path and path != "-"]
+    targets = [os.stat(path) for path in resolved if os.path.exists(path)]
+    if not targets:
+        return
+    for name in ("input", "rules", "profile", "redaction_config"):
+        source = getattr(args, name, None)
+        if not source:
+            continue
+        try:
+            if source == "-":
+                found = os.fstat(sys.stdin.fileno())
+            else:
+                found = os.stat(os.path.expanduser(source))
+        except (OSError, ValueError):
+            continue
+        # A terminal or pipe is not a file that can be overwritten.
+        if stat.S_ISREG(found.st_mode) and any(os.path.samestat(found, t) for t in targets):
+            label = "standard input" if source == "-" else repr(source)
+            raise CliError(f"refusing to overwrite input {label}; choose another output")
+
+
 # --------------------------------------------------------------------- commands
 def cmd_generate(args: argparse.Namespace) -> int:
     count = _positive_int(args.count, "--count", MAX_EVENTS)
@@ -178,6 +204,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
 
 
 def cmd_normalize(args: argparse.Namespace) -> int:
+    _keep_input(args, args.out)
     records = load_records(args.input)
     redactor = Redactor(_redaction_policy(args))
     options = NormalizeOptions(
@@ -207,6 +234,7 @@ def cmd_normalize(args: argparse.Namespace) -> int:
 
 
 def cmd_dedupe(args: argparse.Namespace) -> int:
+    _keep_input(args, args.out, args.stats_out)
     events = _load_canonical_events(args.input)
     _require_synthetic(events, args.input)
     redactor = Redactor(_redaction_policy(args))
@@ -227,6 +255,7 @@ def cmd_dedupe(args: argparse.Namespace) -> int:
 
 
 def cmd_classify(args: argparse.Namespace) -> int:
+    _keep_input(args, args.out)
     events = _load_canonical_events(args.input)
     _require_synthetic(events, args.input)
     redactor = Redactor(_redaction_policy(args))
@@ -248,6 +277,7 @@ def cmd_classify(args: argparse.Namespace) -> int:
 
 
 def cmd_detect(args: argparse.Namespace) -> int:
+    _keep_input(args, args.out)
     if args.max_evidence < 0:
         raise CliError(f"--max-evidence must not be negative, got {args.max_evidence}")
     events = _load_canonical_events(args.input)
@@ -276,6 +306,7 @@ def cmd_detect(args: argparse.Namespace) -> int:
 
 
 def cmd_report(args: argparse.Namespace) -> int:
+    _keep_input(args, args.out)
     report = _load_json(args.input)
     report = Redactor(_redaction_policy(args)).redact_value(report)
     write_text(args.out, render(report, args.format))
@@ -327,6 +358,10 @@ def cmd_run(args: argparse.Namespace) -> int:
     formats = _report_formats(args.formats)
     if args.max_evidence < 0:
         raise CliError(f"--max-evidence must not be negative, got {args.max_evidence}")
+    names = ["events.normalized.jsonl", "events.unique.jsonl", "findings.json",
+             "incidents.json", "run-summary.json"]
+    names += [f"report.{REPORT_FORMAT_SUFFIXES[fmt]}" for fmt in formats]
+    _keep_input(args, *(os.path.join(args.out_dir, name) for name in names))
     records = load_records(args.input)
     rules = _load_rules(args.rules)
     profile = _load_profile(args.profile)
@@ -582,6 +617,9 @@ def _add_redaction_options(parser: argparse.ArgumentParser) -> None:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    # A file name that is not valid text is printed as an escape, not a crash.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
