@@ -1933,6 +1933,9 @@ class Redactor:
                 + quote
             )
         value_end = self._read_value(text, cursor)
+        # "--password=***--password=***..." is one run that every flag on it shares.
+        if self._refused_in_place(text, cursor, value_end, prose=False):
+            return None
         value = text[cursor:value_end]
         if not _is_meaningful_assignment_secret(value):
             return None
@@ -2836,7 +2839,30 @@ class Redactor:
                 return index, end, self._emit("ipv6", candidate, stable=stable)
         return None
 
+    _TEXT_MEMOS = (
+        "_cleaned_end_cache",
+        "_command_unchanged",
+        "_conn_end_cache",
+        "_container_cache",
+        "_digits_end_cache",
+        "_jwt_dot_cache",
+        "_line_end_memo",
+        "_mask_cache",
+        "_token_run_cache",
+        "_url_at_memo",
+        "_url_delim_memo",
+        "_url_nothing_memo",
+        "_url_run_memo",
+        "_value_run_cache",
+        "_word_end_cache",
+    )
+
     def _apply(self, text, patterns, *args, **kwargs):
+        # The scanners remember answers about the text in hand, keyed by the string
+        # object. Forget them, or redacting the same object again skips a command and
+        # leaves its password in clear.
+        for name in self._TEXT_MEMOS:
+            self.__dict__.pop(name, None)
         # Command arguments first: they need shell quoting rules that the scanner
         # does not follow. The scanner then sees placeholders and leaves them.
         text, first = self._redact_shell_arguments(text, {p.name for p in patterns})

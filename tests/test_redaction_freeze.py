@@ -115,3 +115,11 @@ def test_one_long_run_of_blanks_stays_linear(head):
 )
 def test_digit_like_characters_do_not_crash(text, expected):
     assert Redactor().redact_text(text)[0] == expected
+
+
+def test_redacting_the_same_string_again_hides_the_same_password():
+    text = "docker login -p hunter2Zk9\ndocker login x"
+    redactor = Redactor()
+    first = redactor.redact_text(text)[0]
+    assert "hunter2Zk9" not in first
+    assert redactor.redact_text(text)[0] == first

@@ -11,6 +11,8 @@ All notable changes to this project are documented here. The format follows
 - Redaction no longer freezes on the long lines found so far where many keys share one
   value, such as "password: true password: true ..." (quadratic time: 16 s at 256 KiB,
   now under 1 s). Redaction output is unchanged.
+- Redacting the same string twice with one redactor no longer leaves a command's password
+  in clear the second time.
 - A digit-like character such as a superscript two after a password option no longer
   crashes redaction.
 
