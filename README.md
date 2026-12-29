@@ -114,7 +114,8 @@ cybersec run -i events.jsonl --rules config/rules.json -o out --fail-on critical
 ```
 
 Exit codes: `0` success, `1` invalid input/configuration, `2` a finding at or above
-`--fail-on` severity. `-` means stdin/stdout. `.gz` input is supported. Errors print a
+`--fail-on` severity. `-` means stdin/stdout. `.gz` input is supported. An output that
+would overwrite the input file is refused. Errors print a
 single `error:` line with no traceback, and validation happens before any artifact is
 written, so a failed run never leaves a partial report directory.
 
@@ -128,7 +129,7 @@ normalized: 66 unique events (auth=16, cloud_audit=10, edr=12, firewall=27, ids=
 duplicates suppressed: 10 (13.2%)
 findings: 14 (critical=4, high=7, medium=3, low=0, info=0)
 incidents: 5
-redactions: 29 (email=22, long_password_flag=2, secret_field=5)
+redactions: 30 (email=22, long_password_flag=2, secret_field=6)
 
 INC-0001  critical  Repeated failed logins for one account and source - user=alice
 INC-0002  critical  Sustained inbound denies from one source - src_ip=198.51.100.23
@@ -371,7 +372,7 @@ shareable label (working-directory-relative, `~/…` or a bare file name) and
 
 ```bash
 pip install -e ".[dev]"
-pytest -q          # 324 tests: unit, integration, CLI and release gates
+pytest -q          # unit, integration, CLI and release gates
 ruff check .
 bash examples/demo.sh --check
 ```

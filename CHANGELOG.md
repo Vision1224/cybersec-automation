@@ -6,8 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - unreleased (prepared 2026-12-28)
+
 ### Fixed
 
+- A command whose output would overwrite its input file now refuses before writing anything.
 - `Authorization`, `Proxy-Authorization` and `X-Authorization` headers with a scheme the
   redactor does not recognize now hide everything after the scheme word, including
   digits-only values, multi-part credentials such as a signature, values shorter than
