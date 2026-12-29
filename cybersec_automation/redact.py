@@ -596,7 +596,7 @@ def _is_meaningful_secret(value: str) -> bool:
         or parts[0].isdigit()
     ):
         return False
-    if lowered.isdigit() and int(lowered) <= 65535:
+    if lowered.isdecimal() and int(lowered) <= 65535:
         return False
     return True
 
@@ -612,25 +612,9 @@ def _is_meaningful_assignment_secret(value: str) -> bool:
     return _is_meaningful_secret(value)
 
 
-# A value that runs to the end of the line is shared by every key before it on that
-# line. These decide "not a secret" without copying the rest of the line each time,
-# which made "pass:could pass:could ..." O(n^2).
-# No two neighbouring repeats below may match the same character: "\s*[\"']*\s*"
-# backtracks quadratically on a long run of blanks.
-_LEADING_STRIP = r"\s*(?:[\"']+\s*)?"
-_WORD_THEN_MORE = re.compile(_LEADING_STRIP + r"(?P<word>\S{1,64})\s[\s\"']*[^\s\"']")
-_MASKED_CANDIDATE = re.compile(_LEADING_STRIP + r"(?![\s\"'*])|" + _LEADING_STRIP + r"\*{1,64}[^*\s\"']")
+_STAR_RUN = re.compile(r"\**")
+_NON_SPACE_RUN = re.compile(r"\S*")
 _PATH_START = re.compile(r"\s*/")
-
-
-def _starts_like_prose(text: str, start: int, end: int) -> bool:
-    """True only when _is_meaningful_secret would refuse text[start:end] because it
-    is several words and the first one is ordinary."""
-    match = _WORD_THEN_MORE.match(text, start, end)
-    if match is None:
-        return False
-    word = match.group("word").lower()
-    return word in _BENIGN_SECRET_VALUES or word in _PROSE_FIRST_WORDS or word.isdigit()
 
 
 def _is_meaningful_env_secret(value: str) -> bool:
@@ -1217,6 +1201,70 @@ class Redactor:
             end -= 1
         self.__dict__["_container_cache"] = (text, cursor, end)
         return end
+
+    # A value that runs to the end of the line is shared by every key before it on that
+    # line. _refused_in_place says "not a secret" without copying the rest of the line
+    # each time, which made "pass:could pass:could ..." O(n^2). Each helper remembers
+    # its last answer, so a shared stretch of text is walked once.
+
+    def _cleaned_end(self, text: str, start: int, end: int) -> int:
+        """End of text[start:end] after strip(), strip quotes, strip()."""
+        hit = self.__dict__.get("_cleaned_end_cache")
+        if hit is not None and hit[0] is text and hit[1] == end and start < hit[2]:
+            return hit[2]
+        stop = end
+        while stop > start and text[stop - 1].isspace():
+            stop -= 1
+        while stop > start and text[stop - 1] in "\"'":
+            stop -= 1
+        while stop > start and text[stop - 1].isspace():
+            stop -= 1
+        self.__dict__["_cleaned_end_cache"] = (text, end, stop)
+        return stop
+
+    def _word_end(self, text: str, start: int) -> int:
+        hit = self.__dict__.get("_word_end_cache")
+        if hit is not None and hit[0] is text and hit[1] <= start <= hit[2]:
+            return hit[2]
+        end = _NON_SPACE_RUN.match(text, start).end()
+        self.__dict__["_word_end_cache"] = (text, start, end)
+        return end
+
+    def _digits_end(self, text: str, start: int) -> int:
+        hit = self.__dict__.get("_digits_end_cache")
+        if hit is not None and hit[0] is text and hit[1] <= start < hit[2]:
+            return hit[2]
+        end = start
+        while end < len(text) and text[end].isdigit():
+            end += 1
+        self.__dict__["_digits_end_cache"] = (text, start, end)
+        return end
+
+    def _refused_in_place(self, text: str, start: int, end: int, prose: bool) -> bool:
+        """True only when the value checks would refuse text[start:end]: it is blank,
+        holds "***" beside other characters, or (when prose is set) is several words
+        of which the first is ordinary."""
+        while start < end and text[start].isspace():
+            start += 1
+        while start < end and text[start] in "\"'":
+            start += 1
+        while start < end and text[start].isspace():
+            start += 1
+        end = self._cleaned_end(text, start, end)
+        if start >= end:
+            return True
+        if self._holds_mask(text, start, end) and _STAR_RUN.match(text, start, end).end() < end:
+            return True
+        if not prose:
+            return False
+        space = self._word_end(text, start)
+        if space >= end:
+            return False
+        if space - start <= 16:
+            word = text[start:space].lower()
+            if word in _BENIGN_SECRET_VALUES or word in _PROSE_FIRST_WORDS:
+                return True
+        return self._digits_end(text, start) >= space
 
     def _holds_mask(self, text: str, start: int, end: int) -> bool:
         """"***" in text[start:end], searching each part of a text about once."""
@@ -2447,9 +2495,9 @@ class Redactor:
                 + self._emit("env_secret_assignment", value)
                 + quote
             )
-        value_end = text.find("\n", cursor)
-        if value_end < 0:
-            value_end = len(text)
+        value_end = self._line_end(text, cursor)
+        if self._refused_in_place(text, cursor, value_end, prose=False):
+            return None
         value = text[cursor:value_end].strip()
         if not value or not _is_meaningful_env_secret(value):
             return None
@@ -2642,9 +2690,7 @@ class Redactor:
                 value_end = self._unquoted_value_end(text, cursor, quoted_key, force_word)
             if normalized in {"pwd", "oldpwd"} and _PATH_START.match(text, cursor, value_end):
                 return None
-            if self._holds_mask(text, cursor, value_end) and _MASKED_CANDIDATE.match(
-                text, cursor, value_end
-            ):
+            if self._refused_in_place(text, cursor, value_end, prose=False):
                 return None
             value = text[cursor:value_end].strip()
             if not value or is_placeholder(value):
@@ -2662,10 +2708,7 @@ class Redactor:
                 value_end = self._unquoted_value_end(text, cursor, quoted_key, force_word)
             if self._known_token_at(text, lower, cursor):
                 return None
-            if _starts_like_prose(text, cursor, value_end) or (
-                self._holds_mask(text, cursor, value_end)
-                and _MASKED_CANDIDATE.match(text, cursor, value_end)
-            ):
+            if self._refused_in_place(text, cursor, value_end, prose=True):
                 return None
             value = text[cursor:value_end].strip()
             if not value or is_placeholder(value):
