@@ -75,3 +75,18 @@ def test_wrapped_and_piped_commands(line):
     once = redactor.redact_text(line)[0]
     assert "Zq81fake" not in once
     assert redactor.redact_text(once)[0] == once
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        '"mysql" -pZq81fake',
+        '"/usr/bin/mysql" -u root -pZq81fake',
+        "mysql '-pMysqlZq81fake'",
+        'mysql "-pcurlZq81fake"',
+        "sshpass -p a'b Zq81fake' ssh h",
+        "curl -u a:b'c Zq81fake' x",
+    ],
+)
+def test_quoted_words_that_name_a_program(line):
+    assert "Zq81fake" not in Redactor(RedactionPolicy.default()).redact_text(line)[0]

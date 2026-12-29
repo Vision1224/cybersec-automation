@@ -460,6 +460,9 @@ def _is_secret_key(key: str) -> bool:
 _WORD_BREAKS = " \t\r;&,}"
 
 
+_CONTRACTION = re.compile(r"(?:s|t|re|ll|ve|d|m)\b")
+
+
 def _shell_words(line: str) -> Iterator[Tuple[int, int, str]]:
     """Yield (start, end, value) for each shell word, joining quoted and escaped parts.
 
@@ -490,7 +493,7 @@ def _shell_words(line: str) -> Iterator[Tuple[int, int, str]]:
                 and 0 < index < length - 1
                 and line[start] != "-"
                 and line[index - 1].isalpha()
-                and line[index + 1].isalpha()
+                and _CONTRACTION.match(line, index + 1)
             ):
                 value.append(char)  # an apostrophe in prose, as in "can't"
             elif char in "\"'":
@@ -542,8 +545,9 @@ def _password_arguments(line: str, depth: int = 0) -> List[Tuple[int, int, str]]
             and any(name in value.lower() for name in _PASSWORD_PROGRAMS)
         ):
             inner = _password_arguments(line[start + 1 : end - 1], depth + 1)
-            spans.extend((a + start + 1, b + start + 1, name) for a, b, name in inner)
-            continue
+            if inner and not expected:
+                spans.extend((a + start + 1, b + start + 1, name) for a, b, name in inner)
+                continue
         # "$(curl", "(mysql", "cmd=mysql" and "x|mysql" all start the program.
         program = _PROGRAM_PREFIX.split(value)[-1].rsplit("/", 1)[-1].lower()
         if program in _PASSWORD_PROGRAMS:
