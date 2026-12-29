@@ -115,11 +115,12 @@ cybersec detect -i scored.jsonl --rules config/rules.json -o findings.json
 cybersec run -i events.jsonl --rules config/rules.json -o out --fail-on critical
 ```
 
-Exit codes: `0` success, `1` invalid input/configuration, `2` a finding at or above
-`--fail-on` severity. `-` means stdin/stdout. `.gz` input is supported. An output that
-would overwrite a file the command is reading is refused. Errors print a
-single `error:` line with no traceback, and validation happens before any artifact is
-written, so a failed run never leaves a partial report directory.
+Exit codes: `0` success, `1` invalid input or configuration found while running, `2` a
+finding at or above `--fail-on` severity or a command line the argument parser rejects.
+`-` means stdin/stdout. `.gz` input is supported. An output that would overwrite a file the
+command is reading is refused. Runtime errors print a single `error:` line with no traceback,
+a rejected command line prints usage and an `error:` line, and validation happens before any
+artifact is written, so a failed run never leaves a partial report directory.
 
 ## Example run
 
