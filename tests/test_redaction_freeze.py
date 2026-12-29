@@ -97,6 +97,14 @@ def test_keys_separated_without_blanks_stay_linear(unit):
     _assert_linear("x ", unit, tail="***", small=16 * 1024)
 
 
+@pytest.mark.parametrize("flag", ("--password=", "--token=", "--password ", "password=", "token="))
+def test_words_joined_by_other_spaces_stay_linear(flag):
+    # Key scanners do not end a value at these, but the value checks split on them.
+    for space in ("\xa0", "\x0b"):
+        for value in ("true", "|"):
+            _assert_linear("x ", f"{flag}{value}{space}", small=16 * 1024)
+
+
 @pytest.mark.parametrize("head", ("token=true", "token=a***", "password=", "x PWD=", "pass:could"))
 def test_one_long_run_of_blanks_stays_linear(head):
     # Form feed and no-break space are not skipped by the key scanners, so they reach

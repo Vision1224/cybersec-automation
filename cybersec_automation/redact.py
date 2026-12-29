@@ -1934,7 +1934,9 @@ class Redactor:
             )
         value_end = self._read_value(text, cursor)
         # "--password=***--password=***..." is one run that every flag on it shares.
-        if self._refused_in_place(text, cursor, value_end, prose=False):
+        # prose=True: _read_value does not stop at a no-break space or vertical tab, so
+        # that run can also be several words, refused for its first one.
+        if self._refused_in_place(text, cursor, value_end, prose=True):
             return None
         value = text[cursor:value_end]
         if not _is_meaningful_assignment_secret(value):
@@ -2851,6 +2853,7 @@ class Redactor:
         "_token_run_cache",
         "_url_at_memo",
         "_url_delim_memo",
+        "_url_last_at",
         "_url_nothing_memo",
         "_url_run_memo",
         "_value_run_cache",
