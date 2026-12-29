@@ -8,9 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- Redaction no longer freezes on a long line where many keys share one value, such as
-  "password: true password: true ..." (quadratic time: 16 s at 256 KiB, now under 1 s).
-  Redaction output is unchanged.
+- Redaction no longer freezes on the long lines found so far where many keys share one
+  value, such as "password: true password: true ..." (quadratic time: 16 s at 256 KiB,
+  now under 1 s). Redaction output is unchanged.
 - A digit-like character such as a superscript two after a password option no longer
   crashes redaction.
 

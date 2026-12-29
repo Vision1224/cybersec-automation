@@ -71,6 +71,32 @@ def test_trailing_blanks_are_not_rescanned_by_every_key(key):
     _assert_linear("", f"{key}true ", tail=" " * 20000, small=16 * 1024)
 
 
+@pytest.mark.parametrize(
+    "unit",
+    (
+        '"password": true password=true ',
+        "password=true -Dpassword=true ",
+        "password=true ;password=true; ",
+    ),
+)
+def test_keys_with_different_value_ends_stay_linear(unit):
+    # Quoted, "-D" and ";" keys end their values in different places on one line, so
+    # one remembered end was thrown away and the long tail walked again for each key.
+    # The keys and the tail both grow, which is what made the cost quadratic.
+    for blank in (" ", "\x0c", "'"):
+        base, large = (
+            _seconds(unit * pairs + blank * (20 * pairs)) for pairs in (500, 2000)
+        )
+        assert large < NOISE_FLOOR or large / base < MAX_GROWTH, (
+            f"{unit!r} with {blank!r} tail: {base:.2f}s then {large:.2f}s for 4x the size"
+        )
+
+
+@pytest.mark.parametrize("unit", ("pass:;", "pass:x;", "pass:a***;", "password%3d;", "--password=***"))
+def test_keys_separated_without_blanks_stay_linear(unit):
+    _assert_linear("x ", unit, tail="***", small=16 * 1024)
+
+
 @pytest.mark.parametrize("head", ("token=true", "token=a***", "password=", "x PWD=", "pass:could"))
 def test_one_long_run_of_blanks_stays_linear(head):
     # Form feed and no-break space are not skipped by the key scanners, so they reach
@@ -79,6 +105,13 @@ def test_one_long_run_of_blanks_stays_linear(head):
         _assert_linear(head, blank, tail="***", small=8 * 1024)
 
 
-@pytest.mark.parametrize("text", ("curl -u a:5\u00b2 h", "mysql -p5\u00b2", "?token=\u00b2"))
-def test_digit_like_characters_do_not_crash(text):
-    Redactor().redact_text(text)
+@pytest.mark.parametrize(
+    "text, expected",
+    (
+        ("curl -u a:5\u00b2 h", "curl -u a:<REDACTED:curl_user_password> h"),
+        ("mysql -p5\u00b2", "mysql -p<REDACTED:mysql_password>"),
+        ("?token=\u00b2", "?token=<REDACTED:url_secret_param>"),
+    ),
+)
+def test_digit_like_characters_do_not_crash(text, expected):
+    assert Redactor().redact_text(text)[0] == expected

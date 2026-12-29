@@ -1209,9 +1209,13 @@ class Redactor:
 
     def _cleaned_end(self, text: str, start: int, end: int) -> int:
         """End of text[start:end] after strip(), strip quotes, strip()."""
-        hit = self.__dict__.get("_cleaned_end_cache")
-        if hit is not None and hit[0] is text and hit[1] == end and start < hit[2]:
-            return hit[2]
+        # One answer per end: keys on one line can have different value ends.
+        cache = self.__dict__.get("_cleaned_end_cache")
+        if cache is None or cache[0] is not text:
+            cache = self.__dict__["_cleaned_end_cache"] = (text, {})
+        hit = cache[1].get(end)
+        if hit is not None and start < hit:
+            return hit
         stop = end
         while stop > start and text[stop - 1].isspace():
             stop -= 1
@@ -1219,7 +1223,8 @@ class Redactor:
             stop -= 1
         while stop > start and text[stop - 1].isspace():
             stop -= 1
-        self.__dict__["_cleaned_end_cache"] = (text, end, stop)
+        if stop > start:  # otherwise the trimming stopped only because of start
+            cache[1][end] = stop
         return stop
 
     def _word_end(self, text: str, start: int) -> int:
@@ -1273,11 +1278,15 @@ class Redactor:
             hit = self.__dict__["_mask_cache"] = (text, start, text.find("***", start))
         return 0 <= hit[2] <= end - 3
 
-    @classmethod
-    def _read_value(cls, text: str, index: int) -> int:
+    def _read_value(self, text: str, index: int) -> int:
+        # As in _read_token: every start inside one run ends at the same place.
+        hit = self.__dict__.get("_value_run_cache")
+        if hit is not None and hit[0] is text and hit[1] <= index < hit[2]:
+            return hit[2]
         end = index
         while end < len(text) and text[end] not in " \t\r\n,;&}\"'":
             end += 1
+        self.__dict__["_value_run_cache"] = (text, index, end)
         return end
 
     def _emit(self, name: str, secret: str, quote: str = "", stable: bool = False) -> str:
@@ -2546,6 +2555,19 @@ class Redactor:
         elif not (key_start > 0 and text[key_start - 1] == ";"):
             return -1
         line_end = self._line_end(text, cursor)
+        # A value found from an earlier key also ends the value of any key inside it,
+        # so a line of "pass:x;pass:x;..." is walked once per kind of opening quote.
+        cache = self.__dict__.get("_conn_end_cache")
+        if cache is None or cache[0] is not text:
+            cache = self.__dict__["_conn_end_cache"] = (text, {})
+        hit = cache[1].get((opener, line_end))
+        if hit is not None and hit[0] <= cursor <= hit[1]:
+            return hit[1]
+        end = self._connection_stop(text, cursor, line_end, opener)
+        cache[1][(opener, line_end)] = (cursor, end)
+        return end
+
+    def _connection_stop(self, text: str, cursor: int, line_end: int, opener: str) -> int:
         pos = cursor
         while True:
             stop = _CONN_STOP.search(text, pos, line_end)
