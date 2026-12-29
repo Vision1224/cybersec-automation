@@ -107,3 +107,9 @@ def test_stdin_redirected_from_the_output(raw):
     assert result.returncode == 1
     assert b"refusing to overwrite input" in result.stderr
     assert raw.read_bytes() == before
+
+
+def test_run_out_dir_that_does_not_exist_yet(tmp_path, capsys):
+    source = tmp_path / "report.json"
+    source.write_bytes(EVENTS.read_bytes())
+    _refused(["run", "-i", str(source), "-o", str(tmp_path / "new" / "..")], source, capsys)

@@ -156,9 +156,9 @@ def _report_formats(raw: str) -> List[str]:
 def _keep_input(args: argparse.Namespace, *outputs: Optional[str]) -> None:
     """Refuse, before anything is written, to replace a file being read."""
 
-    targets = [
-        os.stat(path) for path in outputs if path and path != "-" and os.path.exists(path)
-    ]
+    # realpath first: "new/../x" does not exist until "new" has been created.
+    resolved = [os.path.realpath(path) for path in outputs if path and path != "-"]
+    targets = [os.stat(path) for path in resolved if os.path.exists(path)]
     if not targets:
         return
     for name in ("input", "rules", "profile", "redaction_config"):
