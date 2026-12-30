@@ -32,7 +32,7 @@ def test_input_with_records_does_not_warn(tmp_path, capsys) -> None:
 
 
 def test_redacted_file_name_keeps_the_whole_warning(tmp_path, capsys) -> None:
-    source = tmp_path / "password=Hunter2xyz99"
+    source = tmp_path / "it's password=Hunter2xyz99"
     source.write_text("", encoding="utf-8")
     assert main(["detect", "-i", str(source), "-o", str(tmp_path / "out.json"), "--quiet"]) == 0
     err = capsys.readouterr().err
