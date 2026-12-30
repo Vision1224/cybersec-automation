@@ -659,6 +659,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         message, _ = Redactor().redact_text(str(exc))
         _say(f"error: {message}", file=sys.stderr)
         return 1
+    except RecursionError:
+        _say("error: input is nested too deeply to read", file=sys.stderr)
+        return 1
     except KeyboardInterrupt:  # pragma: no cover
         _say("interrupted", file=sys.stderr)
         return 130

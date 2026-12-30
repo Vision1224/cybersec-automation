@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A broken YAML rules file or a very deeply nested JSON or YAML file now ends in one error
+  line instead of a Python traceback.
 - Messages and the run summary keep file names on one line and show control characters as
   escapes, so a name cannot add fake output or clear the terminal.
 - An input with no records now prints a warning, also with `--quiet`, so an empty

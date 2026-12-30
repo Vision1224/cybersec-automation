@@ -402,7 +402,10 @@ def _load_document(path: str) -> Any:
                 "YAML rules require PyYAML; install with 'pip install cybersec-automation[yaml]' "
                 "or convert the file to JSON"
             ) from exc
-        return yaml.safe_load(text)
+        try:
+            return yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            raise RuleError(f"{path}: invalid YAML: {exc}") from exc
     try:
         return json.loads(text)
     except json.JSONDecodeError as exc:
