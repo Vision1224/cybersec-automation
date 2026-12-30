@@ -29,3 +29,20 @@ def test_input_with_records_does_not_warn(tmp_path, capsys) -> None:
     capsys.readouterr()
     assert main(["run", "-i", str(events), "-o", str(tmp_path / "out"), "--quiet"]) == 0
     assert WARNING not in capsys.readouterr().err
+
+
+def test_redacted_file_name_keeps_the_whole_warning(tmp_path, capsys) -> None:
+    source = tmp_path / "password=Hunter2xyz99"
+    source.write_text("", encoding="utf-8")
+    assert main(["detect", "-i", str(source), "-o", str(tmp_path / "out.json"), "--quiet"]) == 0
+    err = capsys.readouterr().err
+    assert "Hunter2xyz99" not in err
+    assert "nothing was analyzed" in err
+
+
+def test_warning_stays_off_stdout_without_stderr(tmp_path, capsys, monkeypatch) -> None:
+    source = tmp_path / "events.jsonl"
+    source.write_text("", encoding="utf-8")
+    monkeypatch.setattr("sys.stderr", None)
+    assert main(["detect", "-i", str(source), "--quiet"]) == 0
+    assert WARNING not in capsys.readouterr().out

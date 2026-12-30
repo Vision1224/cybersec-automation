@@ -63,14 +63,14 @@ def _load_json(path: str) -> Any:
 
 def _load_records(path: str) -> List[Dict[str, Any]]:
     records = load_records(path)
-    if not records:
-        # Printed even with --quiet: an empty export must not read as a clean log.
-        # Exit status is unchanged, since a quiet period can be empty too.
-        label = "standard input" if path == "-" else repr(display_path(path))
-        message, _ = Redactor().redact_text(
-            f"warning: no records in {label}; nothing was analyzed"
-        )
-        print(message, file=sys.stderr)
+    # Printed even with --quiet: an empty export must not read as a clean log.
+    # Exit status is unchanged, since a quiet period can be empty too.
+    # With stderr closed, print would fall back to stdout and spoil "-o -".
+    if not records and sys.stderr is not None:
+        # Redact the name alone, so a secret-like name cannot swallow the message.
+        name, _ = Redactor().redact_text(display_path(path))
+        label = "standard input" if path == "-" else repr(name)
+        print(f"warning: no records in {label}; nothing was analyzed", file=sys.stderr)
     return records
 
 
