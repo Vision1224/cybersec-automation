@@ -61,8 +61,21 @@ def _load_json(path: str) -> Any:
         ) from exc
 
 
-def _load_canonical_events(path: str) -> List[SecurityEvent]:
+def _load_records(path: str) -> List[Dict[str, Any]]:
     records = load_records(path)
+    if not records:
+        # Printed even with --quiet: an empty export must not read as a clean log.
+        # Exit status is unchanged, since a quiet period can be empty too.
+        label = "standard input" if path == "-" else repr(display_path(path))
+        message, _ = Redactor().redact_text(
+            f"warning: no records in {label}; nothing was analyzed"
+        )
+        print(message, file=sys.stderr)
+    return records
+
+
+def _load_canonical_events(path: str) -> List[SecurityEvent]:
+    records = _load_records(path)
     events: List[SecurityEvent] = []
     for index, record in enumerate(records):
         try:
@@ -205,7 +218,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
 
 def cmd_normalize(args: argparse.Namespace) -> int:
     _keep_input(args, args.out)
-    records = load_records(args.input)
+    records = _load_records(args.input)
     redactor = Redactor(_redaction_policy(args))
     options = NormalizeOptions(
         source=None if args.source == "auto" else args.source,
@@ -362,7 +375,7 @@ def cmd_run(args: argparse.Namespace) -> int:
              "incidents.json", "run-summary.json"]
     names += [f"report.{REPORT_FORMAT_SUFFIXES[fmt]}" for fmt in formats]
     _keep_input(args, *(os.path.join(args.out_dir, name) for name in names))
-    records = load_records(args.input)
+    records = _load_records(args.input)
     rules = _load_rules(args.rules)
     profile = _load_profile(args.profile)
     redactor = Redactor(_redaction_policy(args))

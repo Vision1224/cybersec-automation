@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- An input with no records now prints a warning, also with `--quiet`, so an empty
+  export is not mistaken for a clean log. Exit codes are unchanged.
 - Redaction no longer freezes on the long lines found so far where many keys share one
   value, such as "password: true password: true ..." (quadratic time: 16 s at 256 KiB,
   now under 1 s). Redaction output is unchanged.
