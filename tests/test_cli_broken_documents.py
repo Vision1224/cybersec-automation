@@ -50,23 +50,31 @@ def test_broken_yaml_rules(text, tmp_path, capsys, monkeypatch):
     assert "\u202e" not in _one_error(capsys)
 
 
+RULE = (
+    '{"id": "r1", "name": "n", "kind": "threshold", "severity": "low", '
+    '"threshold": 2, "condition": {"field": "action", "op": "eq", "value": "x"}%s}'
+)
+
+
 @pytest.mark.parametrize(
-    "extra",
+    "document",
     [
-        '"metadata": 5',
-        '"tags": 5',
-        '"max_findings": null',
-        '"window_seconds": []',
-        '"max_findings": 1e999',
-        '"metadata": [1]',
+        '{"rules": [%s]}' % (RULE % ', "tags": 5'),
+        '{"rules": [%s]}' % (RULE % ', "max_findings": null'),
+        '{"rules": [%s]}' % (RULE % ', "window_seconds": []'),
+        '{"rules": [%s]}' % (RULE % ', "max_findings": 1e999'),
+        '{"metadata": 5, "rules": [%s]}' % (RULE % ""),
+        '{"metadata": [1], "rules": [%s]}' % (RULE % ""),
     ],
 )
-def test_wrong_value_types_in_rules(extra, tmp_path, capsys, monkeypatch):
+def test_wrong_value_types_in_rules(document, tmp_path, capsys, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    rule = (
-        '{"rules": [{"id": "r1", "name": "n", "kind": "threshold", "severity": "low", '
-        '"threshold": 2, "where": {"field": "action", "op": "eq", "value": "x"}, %s}]}'
-    )
-    (tmp_path / "rules.json").write_text(rule % extra, encoding="utf-8")
+    (tmp_path / "rules.json").write_text(document, encoding="utf-8")
     assert main(["rules", "validate", "--rules", "rules.json"]) == 1
-    _one_error(capsys)
+    assert "invalid rules document" in _one_error(capsys)
+
+
+def test_the_rule_used_above_is_otherwise_valid(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "rules.json").write_text('{"rules": [%s]}' % (RULE % ""), encoding="utf-8")
+    assert main(["rules", "validate", "--rules", "rules.json"]) == 0
