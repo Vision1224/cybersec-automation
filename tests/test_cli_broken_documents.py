@@ -52,7 +52,7 @@ def test_broken_yaml_rules(text, tmp_path, capsys, monkeypatch):
 
 RULE = (
     '{"id": "r1", "name": "n", "kind": "threshold", "severity": "low", '
-    '"threshold": 2, "condition": {"field": "action", "op": "eq", "value": "x"}%s}'
+    '"threshold": 2, "group_by": ["user"], "condition": {"field": "action", "op": "eq", "value": "x"}%s}'
 )
 
 
