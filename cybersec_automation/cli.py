@@ -30,6 +30,7 @@ from cybersec_automation.util import (
     InputError,
     display_path,
     load_records,
+    printable,
     run_timestamp,
     write_json,
     write_jsonl,
@@ -43,6 +44,17 @@ REPORT_FORMAT_SUFFIXES = {"json": "json", "markdown": "md", "md": "md", "html": 
 
 class CliError(Exception):
     pass
+
+
+def _say(message: str, **kwargs: Any) -> None:
+    """``print`` for one line that may carry a file name or other untrusted text."""
+
+    print(printable(message), **kwargs)
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:  # type: ignore[override]
+        super().error(printable(message))
 
 
 def _load_json(path: str) -> Any:
@@ -70,7 +82,7 @@ def _load_records(path: str) -> List[Dict[str, Any]]:
         # Redact the name alone, so a secret-like name cannot swallow the message.
         name, _ = Redactor().redact_text(display_path(path))
         label = "standard input" if path == "-" else repr(name)
-        print(f"warning: no records in {label}; nothing was analyzed", file=sys.stderr)
+        _say(f"warning: no records in {label}; nothing was analyzed", file=sys.stderr)
     return records
 
 
@@ -208,7 +220,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
         write_json(args.out, records)
     else:
         write_jsonl(args.out, records)
-    print(
+    _say(
         f"generated {len(records)} synthetic {args.scenario} events "
         f"(seed={args.seed}, duplicates={args.duplicates}) -> {args.out}",
         file=sys.stderr,
@@ -231,14 +243,14 @@ def cmd_normalize(args: argparse.Namespace) -> int:
     events, stats = normalize_records(records, options)
     _write_event_list(args.out, events, args.format)
     if not args.quiet:
-        print(
+        _say(
             f"normalized {stats.normalized}/{stats.records} records "
             f"({', '.join(f'{k}={v}' for k, v in sorted(stats.by_source_type.items()))}) "
             f"-> {args.out}",
             file=sys.stderr,
         )
         if stats.redactions:
-            print(
+            _say(
                 "redactions: "
                 + ", ".join(f"{key}={value}" for key, value in sorted(stats.redactions.items())),
                 file=sys.stderr,
@@ -258,7 +270,7 @@ def cmd_dedupe(args: argparse.Namespace) -> int:
     if args.stats_out:
         write_json(args.stats_out, redactor.redact_value(result.stats))
     if not args.quiet:
-        print(
+        _say(
             f"dedupe: {result.stats['unique_events']} unique, "
             f"{result.stats['duplicate_events']} duplicates "
             f"({result.stats['duplicate_ratio']:.1%}) -> {args.out}",
@@ -280,7 +292,7 @@ def cmd_classify(args: argparse.Namespace) -> int:
         counts: Dict[str, int] = {}
         for event in classified:
             counts[event.severity] = counts.get(event.severity, 0) + 1
-        print(
+        _say(
             "classified "
             + ", ".join(f"{name}={counts.get(name, 0)}" for name in ("critical", "high", "medium", "low", "info"))
             + f" -> {args.out}",
@@ -310,7 +322,7 @@ def cmd_detect(args: argparse.Namespace) -> int:
     else:
         write_json(args.out, redactor.redact_value(result.as_dict()))
     if not args.quiet:
-        print(
+        _say(
             f"detect: {len(result.findings)} findings from "
             f"{result.stats['rules_evaluated']} rules -> {args.out}",
             file=sys.stderr,
@@ -324,14 +336,14 @@ def cmd_report(args: argparse.Namespace) -> int:
     report = Redactor(_redaction_policy(args)).redact_value(report)
     write_text(args.out, render(report, args.format))
     if not args.quiet:
-        print(f"rendered {args.format} report -> {args.out}", file=sys.stderr)
+        _say(f"rendered {args.format} report -> {args.out}", file=sys.stderr)
     return 0
 
 
 def cmd_rules_validate(args: argparse.Namespace) -> int:
     rules = _load_rules(args.rules)
     by_kind = rules.by_kind()
-    print(
+    _say(
         f"OK: {len(rules.rules)} rules validated ("
         + ", ".join(f"{key}={value}" for key, value in sorted(by_kind.items()))
         + ")"
@@ -354,16 +366,16 @@ def cmd_rules_list(args: argparse.Namespace) -> int:
         )
     widths = [max(len(str(row[index])) for row in rows) for index in range(len(rows[0]))]
     for row in rows:
-        print("  ".join(str(value).ljust(widths[index]) for index, value in enumerate(row)))
+        _say("  ".join(str(value).ljust(widths[index]) for index, value in enumerate(row)))
     return 0
 
 
 def cmd_adapters(_: argparse.Namespace) -> int:
     from cybersec_automation.normalize import ADAPTERS
 
-    print("source adapters (auto-detected unless --source is given):")
+    _say("source adapters (auto-detected unless --source is given):")
     for adapter in ADAPTERS:
-        print(f"  {adapter.name:<12} signatures: {', '.join(adapter.signatures)}")
+        _say(f"  {adapter.name:<12} signatures: {', '.join(adapter.signatures)}")
     return 0
 
 
@@ -472,7 +484,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         threshold = Severity.parse(args.fail_on)
         worst = Severity.highest(finding.severity for finding in result.findings)
         if result.findings and worst.rank >= threshold.rank:
-            print(
+            _say(
                 f"fail-on={args.fail_on}: worst finding severity is {worst.value}",
                 file=sys.stderr,
             )
@@ -484,13 +496,13 @@ def _print_run_summary(result: Any, artifacts: Dict[str, str]) -> None:
     report = result.report
     dataset = report["dataset"]
     summary = report["summary"]
-    print(f"cybersec-automation {__version__} - offline defensive run")
-    print(f"input: {dataset['input']} ({dataset['events_total']} records)")
+    _say(f"cybersec-automation {__version__} - offline defensive run")
+    _say(f"input: {dataset['input']} ({dataset['events_total']} records)")
     source_types = ", ".join(
         f"{key}={value}" for key, value in sorted(dataset["source_types"].items())
     )
-    print(f"normalized: {dataset['events_unique']} unique events ({source_types})")
-    print(
+    _say(f"normalized: {dataset['events_unique']} unique events ({source_types})")
+    _say(
         f"duplicates suppressed: {dataset['duplicates_suppressed']} "
         f"({report['dedupe']['duplicate_ratio']:.1%})"
     )
@@ -498,22 +510,22 @@ def _print_run_summary(result: Any, artifacts: Dict[str, str]) -> None:
         f"{name}={summary['findings_by_severity'].get(name, 0)}"
         for name in ("critical", "high", "medium", "low", "info")
     )
-    print(f"findings: {summary['findings_total']} ({severities})")
-    print(f"incidents: {summary['incidents_total']}")
+    _say(f"findings: {summary['findings_total']} ({severities})")
+    _say(f"incidents: {summary['incidents_total']}")
     redaction = report["redaction"]
     if redaction.get("total"):
         detail = ", ".join(
             f"{key}={value}" for key, value in sorted((redaction.get("counts") or {}).items())
         )
-        print(f"redactions: {redaction['total']} ({detail})")
-    print("artifacts:")
+        _say(f"redactions: {redaction['total']} ({detail})")
+    _say("artifacts:")
     for name in sorted(artifacts):
-        print(f"  {name}: {display_path(artifacts[name])}")
+        _say(f"  {name}: {display_path(artifacts[name])}")
 
 
 # ----------------------------------------------------------------------- parser
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="cybersec",
         description=(
             "Offline defensive security toolkit: normalize synthetic security events, "
@@ -645,10 +657,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
     except (CliError, InputError, NormalizationError, RuleError, ValueError, OSError) as exc:
         message, _ = Redactor().redact_text(str(exc))
-        print(f"error: {message}", file=sys.stderr)
+        _say(f"error: {message}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:  # pragma: no cover
-        print("interrupted", file=sys.stderr)
+        _say("interrupted", file=sys.stderr)
         return 130
 
 
