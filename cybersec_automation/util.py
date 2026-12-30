@@ -9,6 +9,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, Iterator, List, Optional
 
@@ -48,6 +49,24 @@ def sanitize_text(value: str) -> str:
     if not value:
         return value
     return _CONTROL_RE.sub("", _SURROGATE_RE.sub("\ufffd", value))
+
+
+# Line breaks become a space; other controls, surrogates and reordering marks are escaped.
+_BREAKS = re.compile("[\t\n\v\f\r\x1c-\x1e\x85\u2028\u2029]+")
+_BIDI_CONTROLS = frozenset(
+    "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+)
+
+
+def printable(text: str) -> str:
+    """One safe terminal line: file names and rule files are untrusted."""
+
+    return "".join(
+        char.encode("unicode_escape").decode("ascii")
+        if unicodedata.category(char) in {"Cc", "Cs"} or char in _BIDI_CONTROLS
+        else char
+        for char in _BREAKS.sub(" ", text)
+    )
 
 
 def run_timestamp() -> datetime:
