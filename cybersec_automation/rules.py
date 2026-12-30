@@ -358,7 +358,10 @@ class RuleSet:
     @classmethod
     def from_file(cls, path: str) -> "RuleSet":
         data = _load_document(path)
-        return cls.from_dict(data)
+        try:
+            return cls.from_dict(data)
+        except (TypeError, OverflowError) as exc:  # a value of the wrong type
+            raise RuleError(f"{path}: invalid rules document: {exc}") from exc
 
     @classmethod
     def bundled(cls) -> "RuleSet":
@@ -406,6 +409,10 @@ def _load_document(path: str) -> Any:
             return yaml.safe_load(text)
         except yaml.YAMLError as exc:
             raise RuleError(f"{path}: invalid YAML: {exc}") from exc
+        except RecursionError:
+            raise
+        except Exception as exc:  # bad explicit tags raise KeyError, IndexError and others
+            raise RuleError(f"{path}: invalid YAML: {type(exc).__name__}: {exc}") from exc
     try:
         return json.loads(text)
     except json.JSONDecodeError as exc:
